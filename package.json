@@ -1,0 +1,30 @@
+{
+  "name": "gochoc-ai",
+  "private": true,
+  "version": "6.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server/dev.ts",
+    "build": "tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "keys": "node scripts/make-keys.mjs",
+    "db:migrate": "tsx scripts/migrate.ts",
+    "test:lti": "tsx tests/e2e.ts"
+  },
+  "dependencies": {
+    "jose": "^5.9.6",
+    "postgres": "^3.4.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3"
+  },
+  "engines": { "node": ">=20" }
+}
