@@ -119,7 +119,9 @@ export async function compressImage(file: File, maxSide = 1000, quality = 0.7): 
 }
 
 export function downloadCsv(name: string, rows: (string | number)[][]) {
-  const csv = '﻿' + rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  // Ô bắt đầu bằng = + - @ bị Excel hiểu là công thức → thêm ' phía trước (trừ số âm thật)
+  const cell = (v: unknown) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
+  const csv = '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
   a.download = name; a.click();

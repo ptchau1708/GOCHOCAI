@@ -138,6 +138,8 @@ function TaskDoer({ task, group, meId, shared, onDone }: { task: any; group: any
   const me = group?.members.find((m: any) => m.id === meId);
   const isLeaderMode = task.scoring_mode === 'group_leader_tag';
   const leaderOk = !group?.has_leader || (me && me.role !== 'member');
+  // bài nộp gần nhất có tên em (máy chung: của bạn đang cầm máy)
+  const latest = task.submissions.find((x: any) => !meId || x.for.includes(meId)) || null;
 
   async function submit() {
     if (task.scoring_mode === 'individual' && !meId) throw new Error('Bấm tên em ở thanh trên cùng trước nhé.');
@@ -199,8 +201,13 @@ function TaskDoer({ task, group, meId, shared, onDone }: { task: any; group: any
       )}
 
       {result?.status === 'graded' && task.type === 'quiz' && <p className="result">Đúng {result.result.correct}/{result.result.total} câu · +{result.score} điểm {result.result.correct === result.result.total ? '🌟' : '— em có thể làm lại để cải thiện'}</p>}
-      {result?.status === 'pending' && <p className="result">📨 Đã nộp. {result.result.feedback ? <>🤖 Bot nhận xét: {result.result.feedback}</> : 'Thầy/cô sẽ chấm sau.'}</p>}
-      {task.submissions[0]?.feedback && !result && <p className="result">💬 Nhận xét: {task.submissions[0].feedback}{task.submissions[0].score !== null && ` (${task.submissions[0].score}/${task.points})`}</p>}
+      {latest?.status === 'graded' && task.type !== 'quiz' && (
+        <p className="result">✅ Thầy/cô đã chấm: <b>{latest.score}/{task.points}</b>{latest.feedback && <> — 💬 {latest.feedback}</>}</p>
+      )}
+      {latest?.status === 'pending' && (
+        <p className="result">📨 Đã nộp, chờ thầy/cô chấm.{latest.feedback && <> 🤖 Bot nhận xét: {latest.feedback}</>}</p>
+      )}
+      {result?.status === 'pending' && !latest && <p className="result">📨 Đã nộp. Thầy/cô sẽ chấm sau.</p>}
 
       <div className="row wrap">
         {result && task.type === 'quiz'

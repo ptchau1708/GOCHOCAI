@@ -13,6 +13,8 @@ const launchUrl = () => `${env.appUrl}/lti/launch`;
 const cookieName = (state: string) => `ltis_${state.slice(0, 20)}`;
 
 function lowerOrigin(u: string) { try { return new URL(u).origin; } catch { return ''; } }
+// JSON an toàn để nhúng trong <script> (chặn chèn "</script>")
+const js = (v: unknown) => JSON.stringify(v).replace(/[<>&\u2028\u2029]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
 
 // ── Bước 1–2: nền tảng gọi Login URL → app chuyển về trang auth của nền tảng ──
 export async function ltiLogin(req: Req, res: Res) {
@@ -31,11 +33,14 @@ export async function ltiLogin(req: Req, res: Res) {
 
   const state = randomToken(24);
   const nonce = randomToken(24);
-  const storageTarget = params.get('lti_storage_target');
+  const rawTarget = params.get('lti_storage_target');
+  // tên khung lưu trữ: chỉ chữ, số, gạch — chặn chèn mã
+  const storageTarget = rawTarget && /^[A-Za-z0-9_-]{1,64}$/.test(rawTarget) ? rawTarget : null;
   await sql()`insert into lti_states (state, nonce, iss, client_id, storage_target)
               values (${state}, ${nonce}, ${reg.issuer}, ${reg.clientId}, ${storageTarget})`;
   // dọn state cũ
   await sql()`delete from lti_states where created_at < now() - interval '1 day'`;
+  await sql()`delete from lti_tickets where created_at < now() - interval '2 days'`;
 
   const auth = new URL(reg.authLoginUrl);
   const q: Record<string, string> = {
@@ -56,16 +61,16 @@ export async function ltiLogin(req: Req, res: Res) {
 <body style="font-family:system-ui;text-align:center;padding-top:40px">🦉 Đang mở GócHọc AI…
 <script>
 (function(){
-  var target = ${JSON.stringify(storageTarget)} === '_parent' ? window.parent : (window.parent.frames[${JSON.stringify(storageTarget)}] || window.parent);
-  var origin = ${JSON.stringify(platformOrigin)};
-  var next = ${JSON.stringify(auth.toString())};
+  var target = ${js(storageTarget)} === '_parent' ? window.parent : (window.parent.frames[${js(storageTarget)}] || window.parent);
+  var origin = ${js(platformOrigin)};
+  var next = ${js(auth.toString())};
   var done = false;
   function go(){ if(!done){ done = true; window.location.replace(next); } }
   window.addEventListener('message', function(e){
     if (e.origin !== origin || !e.data || e.data.message_id !== 'gochoc-put') return;
     go();
   });
-  try { target.postMessage({ subject: 'lti.put_data', message_id: 'gochoc-put', key: 'state-' + ${JSON.stringify(state)}, value: ${JSON.stringify(nonce)} }, origin); } catch (e) {}
+  try { target.postMessage({ subject: 'lti.put_data', message_id: 'gochoc-put', key: 'state-' + ${js(state)}, value: ${js(nonce)} }, origin); } catch (e) {}
   setTimeout(go, 1500);
 })();
 </script></body></html>`, { 'Set-Cookie': cookie });
@@ -126,14 +131,14 @@ export async function ltiLaunch(req: Req, res: Res) {
 <form id="f" method="post" action="${esc(env.appUrl)}/lti/finish"><input type="hidden" name="ticket" value="${esc(ticket)}"><input type="hidden" name="value" id="v"></form>
 <script>
 (function(){
-  var target = ${JSON.stringify(target)} === '_parent' ? window.parent : (window.parent.frames[${JSON.stringify(target)}] || window.parent);
-  var origin = ${JSON.stringify(origin)};
+  var target = ${js(target)} === '_parent' ? window.parent : (window.parent.frames[${js(target)}] || window.parent);
+  var origin = ${js(origin)};
   window.addEventListener('message', function(e){
     if (e.origin !== origin || !e.data || e.data.message_id !== 'gochoc-get') return;
     document.getElementById('v').value = e.data.value || '';
     document.getElementById('f').submit();
   });
-  target.postMessage({ subject: 'lti.get_data', message_id: 'gochoc-get', key: 'state-' + ${JSON.stringify(state)} }, origin);
+  target.postMessage({ subject: 'lti.get_data', message_id: 'gochoc-get', key: 'state-' + ${js(state)} }, origin);
   setTimeout(function(){ document.body.innerHTML = '<p>Không xác nhận được trình duyệt. Em bấm <b>Mở thẻ mới ↗</b> trên OPEN-EDU nhé.</p>'; }, 5000);
 })();
 </script></body></html>`);

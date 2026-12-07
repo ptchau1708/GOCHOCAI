@@ -3,7 +3,7 @@ import { env } from '../env.js';
 import { Router } from '../router.js';
 import { bad, HttpError, notFound } from '../http.js';
 import { checkPassword, hashPassword, issueToken, requireSessionOwner, requireSessionTeacher, requireTeacher } from '../auth.js';
-import { GROUP_EMOJI, GROUP_NAMES, effectiveRound, makeGroups, newJoinCodes, roundEndsAt, stationIndexFor } from '../domain.js';
+import { GROUP_EMOJI, GROUP_NAMES, clientIp, isUuid, overLimit, rateLimit, effectiveRound, makeGroups, newJoinCodes, roundEndsAt, stationIndexFor } from '../domain.js';
 import { aiEnabled, botReply, generateQuiz, type BotContext } from '../ai.js';
 import { applyScores, afterScoreChange, xapiForSubmission } from '../scoring.js';
 import { buildDeepLinkResponse, flushOutbox, queueSessionScore } from '../lti/services.js';
@@ -16,7 +16,8 @@ const skillsOf = (v: unknown) => (Array.isArray(v) ? v : String(v ?? '').split(/
 
 export function teacherRoutes(r: Router) {
   // ── Tài khoản ───────────────────────────────────────────────
-  r.post('/api/auth/register', async ({ body }) => {
+  r.post('/api/auth/register', async ({ req, body }) => {
+    if (!(await rateLimit(`reg:${clientIp(req)}`, 10, 3600))) throw new HttpError(429, 'Thử quá nhiều lần, thầy/cô chờ một lát nhé.');
     if (!env.teacherInviteCode) throw new HttpError(403, 'Nhà trường chưa mở tự đăng kí. Thầy/cô vào app qua OPEN-EDU nhé.');
     if (str(body.invite_code) !== env.teacherInviteCode) throw new HttpError(403, 'Mã mời không đúng.');
     const email = str(body.email, 120).toLowerCase();
@@ -32,9 +33,17 @@ export function teacherRoutes(r: Router) {
     return { token: await issueToken({ k: 't', sub: t.id }) };
   });
 
-  r.post('/api/auth/login', async ({ body }) => {
-    const [t] = await sql()`select id, password_hash from teachers where email = ${str(body.email, 120).toLowerCase()}`;
-    if (!t || !(await checkPassword(String(body.password || ''), t.password_hash))) throw new HttpError(401, 'Email hoặc mật khẩu chưa đúng.');
+  r.post('/api/auth/login', async ({ req, body }) => {
+    const em = str(body.email, 120).toLowerCase();
+    if ((await overLimit(`fail-login:${clientIp(req)}`, 30, 900)) || (await overLimit(`fail-login:${em}`, 8, 900))) {
+      throw new HttpError(429, 'Đăng nhập sai quá nhiều lần. Thầy/cô chờ 15 phút rồi thử lại nhé.');
+    }
+    const [t] = await sql()`select id, password_hash from teachers where email = ${em}`;
+    if (!t || !(await checkPassword(String(body.password || ''), t.password_hash))) {
+      await rateLimit(`fail-login:${clientIp(req)}`, 1e9, 900);
+      await rateLimit(`fail-login:${em}`, 1e9, 900);
+      throw new HttpError(401, 'Email hoặc mật khẩu chưa đúng.');
+    }
     return { token: await issueToken({ k: 't', sub: t.id }) };
   });
 
@@ -86,10 +95,19 @@ export function teacherRoutes(r: Router) {
     const db = sql();
     let added = 0;
     for (const line of lines) {
-      const [rawName, rawG = ''] = line.split(/\t|,|;/).map((x) => x.trim());
-      const name = rawName.replace(/^\d+[.)]?\s*/, '').slice(0, 80);
-      if (!name || /^(họ|ho) ?(và|va)? ?tên/i.test(name)) continue;
-      const g = /^n[ữu]|^f|nữ/i.test(rawG) ? 'female' : /^nam|^m/i.test(rawG) ? 'male' : 'other';
+      const cols = line.split(/\t|,|;/).map((x) => x.trim()).filter(Boolean);
+      // bỏ dòng tiêu đề (STT, Họ và tên, Giới tính…)
+      if (cols.some((c) => /^(stt|tt|số tt|họ (và )?tên|ho (va )?ten|họ tên học sinh|giới tính|gioi tinh)$/i.test(c))) continue;
+      // tên = cột đầu tiên có chữ cái (bỏ cột STT, mã HS dạng số); giới tính = cột ghi nam/nữ
+      const isGender = (c: string) => /^(nam|nữ|nu|male|female|m|f)$/i.test(c);
+      const nameCol = cols.find((c) => /^[\p{L}\s.'-]+$/u.test(c) && /\p{L}/u.test(c) && !isGender(c))   // chỉ có chữ: họ tên
+        || cols.map((c) => c.replace(/^\d+[.)]?\s+/, '')).find((c) => /^[\p{L}\s.'-]+$/u.test(c) && !isGender(c))  // "4. Phạm Dung"
+        || cols.find((c) => /\p{L}/u.test(c) && !isGender(c));
+      if (!nameCol) continue;
+      const name = nameCol.replace(/^\d+[.)]?\s+/, '').slice(0, 80);
+      if (!name) continue;
+      const gc = cols.find(isGender) || '';
+      const g = /^(nữ|nu|female|f)$/i.test(gc) ? 'female' : /^(nam|male|m)$/i.test(gc) ? 'male' : 'other';
       await db`insert into students (class_id, display_name, gender) values (${c.id}, ${name}, ${g})`;
       added++;
     }
@@ -177,6 +195,7 @@ export function teacherRoutes(r: Router) {
           knowledge_text: str(st.knowledge_text, 20000) || null,
         };
         let sid: string;
+        if (st.id && !isUuid(st.id)) st.id = null;
         const [ex] = st.id ? await tx`select id from stations where id = ${st.id} and session_id = ${params.id}` : [];
         if (ex) { await tx`update stations set ${tx(vals)} where id = ${ex.id}`; sid = ex.id; }
         else { const [n] = await tx`insert into stations ${tx({ ...vals, session_id: params.id })} returning id`; sid = n.id; }
@@ -192,6 +211,7 @@ export function teacherRoutes(r: Router) {
             scoring_mode: ['individual', 'group_equal', 'group_leader_tag'].includes(t.scoring_mode) ? t.scoring_mode : 'individual',
             skills: skillsOf(t.skills), order_num: j + 1,
           };
+          if (t.id && !isUuid(t.id)) t.id = null;
           const [tex] = t.id ? await tx`select t.id from tasks t where t.id = ${t.id} and t.station_id = ${sid}` : [];
           if (tex) { await tx`update tasks set ${tx(tv)} where id = ${tex.id}`; keepTasks.push(tex.id); }
           else { const [n] = await tx`insert into tasks ${tx({ ...tv, station_id: sid })} returning id`; keepTasks.push(n.id); }
@@ -280,6 +300,7 @@ export function teacherRoutes(r: Router) {
     const db = sql();
     const [s] = await db`select * from sessions where id = ${params.id}`;
     if (!s.class_id) throw bad('Phiên chưa gắn lớp. Thầy/cô chọn lớp ở phần Cài đặt phiên trước nhé.');
+    if (s.status === 'running') throw bad('Đang học thì không chia lại cả lớp được (sẽ mất máy nhóm, chat). Thầy/cô chuyển từng bạn ở ô "Chuyển" nhé.');
     const students = await db`select id, gender from students where class_id = ${s.class_id}`;
     const exclude = new Set<string>(Array.isArray(body.absent) ? body.absent : []);
     const present = students.filter((x) => !exclude.has(x.id));
@@ -309,8 +330,10 @@ export function teacherRoutes(r: Router) {
     const [s] = await db`select class_id from sessions where id = ${params.id}`;
     const valid = new Set((await db`select id from students where class_id = ${s.class_id}`).map((x) => x.id));
     const [{ n }] = await db`select count(*)::int n from stations where session_id = ${params.id}`;
+    for (const g of list) if (g.id && !isUuid(g.id)) throw bad('Mã nhóm không hợp lệ.');
     await db.begin(async (tx: any) => {
       const keep: string[] = [];
+      const seen = new Set<string>();   // 1 bạn chỉ ở 1 nhóm: lần xuất hiện đầu tiên được giữ
       for (let i = 0; i < list.length; i++) {
         const g = list[i];
         const vals = { name: str(g.name, 40) || `Nhóm ${i + 1}`, emoji: str(g.emoji, 8) || GROUP_EMOJI[i % 12], start_offset: n ? int(g.start_offset ?? i, i, 0, 50) % n : 0 };
@@ -319,7 +342,6 @@ export function teacherRoutes(r: Router) {
         if (ex) await tx`update groups set ${tx(vals)} where id = ${gid}`;
         keep.push(gid);
         await tx`delete from group_members where group_id = ${gid}`;
-        const seen = new Set<string>();
         for (const m of Array.isArray(g.members) ? g.members : []) {
           if (!valid.has(m.student_id) || seen.has(m.student_id)) continue;
           seen.add(m.student_id);
@@ -381,6 +403,10 @@ export function teacherRoutes(r: Router) {
     await requireSessionTeacher(tid, params.id);
     const content = str(body.content, 500);
     if (!content) throw bad('Tin nhắn trống.');
+    if (body.group_id) {
+      const [g] = await sql()`select 1 from groups where id = ${String(body.group_id)} and session_id = ${params.id}`;
+      if (!g) throw notFound('Không tìm thấy nhóm trong phiên này.');
+    }
     const [t] = await sql()`select full_name from teachers where id = ${tid}`;
     await sql()`insert into messages (session_id, group_id, from_teacher, sender_name, content) values (${params.id}, ${body.group_id || null}, true, ${t.full_name}, ${content})`;
     if (body.group_id) await sql()`update groups set help_requested_at = null where id = ${body.group_id}`;

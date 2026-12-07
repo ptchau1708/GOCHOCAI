@@ -26,17 +26,24 @@ export async function applyScores(sub: { id: string; session_id: string; task_id
   if (sub.score === null) return;
   const db = sql();
   for (const sid of sub.submitted_for) {
-    const [old] = await db`select score from score_entries where session_id = ${sub.session_id} and task_id = ${sub.task_id} and student_id = ${sid}`;
-    const oldScore = old?.score === null || old?.score === undefined ? null : Number(old.score);
-    if (oldScore !== null && oldScore >= sub.score) continue;
+    // chỉ ghi khi điểm mới cao hơn (hoặc chưa có)
     await db`
       insert into score_entries (session_id, task_id, student_id, submission_id, score, max_score, source)
       values (${sub.session_id}, ${sub.task_id}, ${sid}, ${sub.id}, ${sub.score}, ${sub.max_score}, ${sub.source})
       on conflict (session_id, task_id, student_id) do update
-        set submission_id = excluded.submission_id, score = excluded.score, max_score = excluded.max_score, source = excluded.source, updated_at = now()`;
-    const delta = Math.round(sub.score - (oldScore ?? 0));
-    if (delta > 0) await db`update students set total_xp = total_xp + ${delta} where id = ${sid}`;
+        set submission_id = excluded.submission_id, score = excluded.score, max_score = excluded.max_score, source = excluded.source, updated_at = now()
+        where score_entries.score is null or score_entries.score < excluded.score`;
   }
+  await recomputeXp(sub.submitted_for);
+}
+
+// XP = tổng điểm tốt nhất của em ở mọi phiên (tính lại, không cộng dồn → chấm lại không làm XP sai)
+export async function recomputeXp(studentIds: string[]) {
+  if (!studentIds.length) return;
+  const db = sql();
+  await db`
+    update students s set total_xp = coalesce((select round(sum(e.score))::int from score_entries e where e.student_id = s.id), 0)
+    where s.id in ${db(studentIds)}`;
 }
 
 // Sau khi điểm thay đổi: xếp hàng gửi về nền tảng LTI rồi thử gửi ngay (giới hạn thời gian)
@@ -69,7 +76,7 @@ export function xapiForSubmission(o: {
     }
     if (o.score !== null) {
       items.push({
-        studentId: sid, sessionId: o.sessionId, key: `${o.task.id}:${sid}:done`, verb: 'completed',
+        studentId: sid, sessionId: o.sessionId, key: `${o.submissionId}:${sid}:done:${o.score}`, verb: 'completed',
         objectId: base, name: o.task.title, skills: o.task.skills || [],
         result: { score: { raw: o.score, max: o.task.points, min: 0 }, completion: true },
       });

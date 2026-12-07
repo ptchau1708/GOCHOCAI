@@ -2,7 +2,7 @@ import { sql } from '../db.js';
 import { Router } from '../router.js';
 import { bad, denied, HttpError, notFound } from '../http.js';
 import { issueToken, readPrincipal, type Principal } from '../auth.js';
-import { effectiveRound, roundEndsAt, stationIndexFor } from '../domain.js';
+import { clientIp, effectiveRound, isUuid, overLimit, rateLimit, roundEndsAt, stationIndexFor } from '../domain.js';
 import { botReply, gradeShortAnswer } from '../ai.js';
 import { applyScores, afterScoreChange, gradePractice, gradeQuiz, xapiForSubmission } from '../scoring.js';
 import { botContextFor, liveView } from './teacher.js';
@@ -38,11 +38,19 @@ async function actor(req: any) {
 
 export function studentRoutes(r: Router) {
   // ── Vào lớp bằng mã 4 số ───────────────────────────────────
-  r.post('/api/join', async ({ body }) => {
+  // Chống dò mã: chỉ đếm lần nhập SAI theo địa chỉ mạng (cả trường dùng chung 1 wifi vẫn vào bình thường)
+  const guard = async (req: any, kind: string, max: number) => {
+    if (await overLimit(`fail-${kind}:${clientIp(req)}`, max, 600)) throw new HttpError(429, 'Nhập sai quá nhiều lần. Em chờ 10 phút rồi thử lại nhé.');
+  };
+  const failed = (req: any, kind: string) => rateLimit(`fail-${kind}:${clientIp(req)}`, 1e9, 600);
+
+  r.post('/api/join', async ({ req, body }) => {
+    await guard(req, 'join', 40);
     const code = str(body.code, 4);
     if (!/^\d{4}$/.test(code)) throw bad('Mã phiên gồm 4 chữ số.');
     const db = sql();
     const [s] = await db`select id, title, status, device_mode, class_id from sessions where join_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
+    if (!s) await failed(req, 'join');
     if (!s) throw notFound('Không tìm thấy phiên đang mở với mã này. Em hỏi lại thầy/cô nhé.');
     const groups = await db`select id, name, emoji from groups where session_id = ${s.id} order by created_at`;
     const members = groups.length ? await db`
@@ -54,7 +62,7 @@ export function studentRoutes(r: Router) {
     };
   });
 
-  r.post('/api/join/enter', async ({ body }) => {
+  r.post('/api/join/enter', async ({ req, body }) => {
     const code = str(body.code, 4);
     const db = sql();
     const [s] = await db`select id, device_mode from sessions where join_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
@@ -144,15 +152,19 @@ export function studentRoutes(r: Router) {
   r.post('/api/me/submit', async ({ req, body }) => {
     const a = await actor(req);
     const db = sql();
-    if (a.session.status === 'ended') throw bad('Phiên đã kết thúc.');
     const clientId = str(body.client_id, 64) || null;
+    // Chỉ nộp khi đang học. Bài nộp từ hàng đợi mất mạng (có client_id) được nhận thêm 15 phút sau khi kết thúc.
+    const s0 = a.session;
+    const graceOk = s0.status === 'ended' && clientId && s0.ended_at && Date.now() - new Date(s0.ended_at).getTime() < 15 * 60_000;
+    if (s0.status !== 'running' && !graceOk) throw bad(s0.status === 'ended' ? 'Phiên đã kết thúc.' : 'Thầy/cô chưa bắt đầu phiên học.');
     if (clientId) {
       const [dup] = await db`select id, score, status from submissions where session_id = ${a.session.id} and client_id = ${clientId}`;
       if (dup) return { ok: true, duplicate: true, submission_id: dup.id, score: dup.score, status: dup.status };
     }
+    if (!isUuid(body.task_id)) throw notFound('Không tìm thấy nhiệm vụ.');
     const [task] = await db`
       select t.*, st.session_id from tasks t join stations st on st.id = t.station_id
-      where t.id = ${str(body.task_id, 40)} and st.session_id = ${a.session.id}`;
+      where t.id = ${body.task_id} and st.session_id = ${a.session.id}`;
     if (!task) throw notFound('Không tìm thấy nhiệm vụ.');
     if (!a.group) throw bad('Em chưa có nhóm. Em chờ thầy/cô xếp nhóm nhé.');
     const actorId = a.studentId;
@@ -305,10 +317,12 @@ export function studentRoutes(r: Router) {
   });
 
   // ── GV dự giờ ──────────────────────────────────────────────
-  r.post('/api/observe', async ({ body }) => {
+  r.post('/api/observe', async ({ req, body }) => {
+    await guard(req, 'observe', 15);
     const code = str(body.code, 6);
     if (!/^\d{6}$/.test(code)) throw bad('Mã dự giờ gồm 6 chữ số.');
     const [s] = await sql()`select id from sessions where observer_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
+    if (!s) await failed(req, 'observe');
     if (!s) throw notFound('Không có phiên đang mở với mã dự giờ này.');
     return { token: await issueToken({ k: 'o', ses: s.id }, 4) };
   });

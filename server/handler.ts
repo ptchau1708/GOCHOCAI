@@ -1,5 +1,5 @@
 import { Router } from './router.js';
-import { HttpError, messagePage, readBody, sendHtml, sendJson, type Req, type Res } from './http.js';
+import { HttpError, esc, messagePage, readBody, sendHtml, sendJson, type Req, type Res } from './http.js';
 import { teacherRoutes } from './routes/teacher.js';
 import { studentRoutes } from './routes/student.js';
 import { ltiFinish, ltiLaunch, ltiLogin } from './lti/oidc.js';
@@ -41,11 +41,13 @@ export async function handle(req: Req, res: Res) {
     const out = await m.route.h({ req, res, params: m.params, query, body: body || {} });
     if (!res.writableEnded) sendJson(res, 200, out ?? { ok: true });
   } catch (e: any) {
-    const status = e instanceof HttpError ? e.status : 500;
+    // Mã không đúng định dạng (vd. id không phải UUID) → 400 thay vì lỗi máy chủ
+    const pgBad = e?.code === '22P02' || e?.code === '22003' || e?.code === '23503';
+    const status = e instanceof HttpError ? e.status : pgBad ? 400 : 500;
     if (status === 500) console.error(e);
-    const msg = e instanceof HttpError ? e.message : 'Máy chủ gặp lỗi, thầy/cô thử lại sau nhé.';
+    const msg = e instanceof HttpError ? e.message : pgBad ? 'Dữ liệu gửi lên không hợp lệ.' : 'Máy chủ gặp lỗi, thầy/cô thử lại sau nhé.';
     if (res.writableEnded) return;
-    if (isLti && req.method === 'POST' || path === '/lti/login') sendHtml(res, status, messagePage('Chưa mở được GócHọc AI', msg));
+    if (isLti && req.method === 'POST' || path === '/lti/login') sendHtml(res, status, messagePage('Chưa mở được GócHọc AI', esc(msg)));
     else sendJson(res, status, { error: msg });
   }
 }

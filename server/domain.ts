@@ -20,10 +20,35 @@ export function roundEndsAt(s: any) {
 // Góc hiện tại của một nhóm (null = đã đi hết các góc)
 export function stationIndexFor(round: number, g: any, n: number) {
   if (n === 0) return null;
-  const gr = round + g.extra_offset;
+  const gr = Math.max(0, round + g.extra_offset);   // nhóm bị lùi quá vòng đầu → ở góc xuất phát
   if (gr >= n) return null;
-  return (g.start_offset + gr) % n;
+  return (((g.start_offset + gr) % n) + n) % n;
 }
+
+// Giới hạn số lần gọi theo khoá (IP, email…) trong một khoảng thời gian — chống dò mã phiên, dò mật khẩu
+export async function rateLimit(key: string, max: number, windowSec: number) {
+  const [rl] = await sql()`
+    insert into rate_limits (key, window_start, count) values (${key}, now(), 1)
+    on conflict (key) do update set
+      count = case when rate_limits.window_start < now() - make_interval(secs => ${windowSec}) then 1 else rate_limits.count + 1 end,
+      window_start = case when rate_limits.window_start < now() - make_interval(secs => ${windowSec}) then now() else rate_limits.window_start end
+    returning count`;
+  if (Math.random() < 0.02) await sql()`delete from rate_limits where window_start < now() - interval '1 day'`;
+  return rl.count <= max;
+}
+
+// Đã vượt ngưỡng chưa (không tăng bộ đếm)
+export async function overLimit(key: string, max: number, windowSec: number) {
+  const [r] = await sql()`select count from rate_limits where key = ${key} and window_start > now() - make_interval(secs => ${windowSec})`;
+  return !!r && r.count >= max;
+}
+
+export function clientIp(req: any) {
+  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xf || String(req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown');
+}
+
+export const isUuid = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
 
 export async function newJoinCodes() {
   const db = sql();

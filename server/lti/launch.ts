@@ -63,7 +63,7 @@ export async function processLaunch(p: Record<string, any>, reg: Registration): 
     const phien = String(custom.phien || '');
     if (phien) {
       const [ses] = await db`select id, teacher_id, class_id from sessions where id = ${phien}`;
-      if (ses) {
+      if (ses && (ses.teacher_id === t.id || (classId && ses.class_id === classId))) {
         if (ses.teacher_id !== t.id) {
           // GV khác của cùng lớp mở bài → thành đồng GV
           await db`insert into session_collaborators (session_id, teacher_id) values (${ses.id}, ${t.id}) on conflict do nothing`;
@@ -87,7 +87,8 @@ export async function processLaunch(p: Record<string, any>, reg: Registration): 
   const [stu] = await db`
     insert into students (class_id, display_name, gender, lti_iss, lti_sub)
     values (${cls.id}, ${displayName}, ${gender}, ${reg.issuer}, ${sub})
-    on conflict (class_id, lti_iss, lti_sub) do update set display_name = excluded.display_name
+    on conflict (class_id, lti_iss, lti_sub) do update set display_name = excluded.display_name,
+      gender = case when excluded.gender <> 'other' then excluded.gender else students.gender end
     returning id`;
 
   // Phiên: bài được giao (custom.phien) hoặc phiên đang mở gần nhất của lớp
