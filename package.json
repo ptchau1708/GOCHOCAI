@@ -10,7 +10,8 @@
     "keys": "node scripts/make-keys.mjs",
     "db:migrate": "tsx scripts/migrate.ts",
     "test:lti": "tsx tests/e2e.ts",
-    "test:full": "tsx tests/full.ts"
+    "test:full": "tsx tests/full.ts",
+    "test:hangdoi": "tsx tests/hang-doi.ts"
   },
   "dependencies": {
     "jose": "^5.9.6",

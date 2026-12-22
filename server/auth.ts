@@ -26,7 +26,8 @@ export async function checkPassword(pw: string, stored: string | null) {
 export type Principal =
   | { k: 't'; sub: string }
   | { k: 's'; sub: string; ses: string }
-  | { k: 'g'; grp: string; ses: string; v: number }
+  // act = bạn đang làm bài TRÊN MÁY NÀY (mỗi máy một giá trị: hai máy cùng nhóm không ghi nhầm điểm cho nhau)
+  | { k: 'g'; grp: string; ses: string; v: number; act?: string }
   | { k: 'o'; ses: string };
 
 const key = () => new TextEncoder().encode(env.appSecret);

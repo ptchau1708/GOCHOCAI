@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, deviceId, flushQueue, getToken, queueSize, setToken, submitWithQueue, uid } from '../api';
+import { api, deviceId, dropFailed, failedQueue, flushQueue, getToken, queueSize, retryFailed, setToken, submitWithQueue, uid } from '../api';
 import { Btn, Countdown, Loading, Modal, SCORING_LABEL, compressImage, go, toast, useLoad } from '../ui';
 
 function ding() {
@@ -16,7 +16,7 @@ export function Play() {
   const lastMsg = useRef(0);
   const [inbox, setInbox] = useState<any[]>([]);
   const { data, error, reload, setData } = useLoad(async () => {
-    void flushQueue();
+    if (queueSize()) void flushQueue();
     const r = await api(`/api/me/state?since_msg=0`, { as: 's' });
     const fresh = r.messages.filter((m: any) => m.from_teacher && m.id > lastMsg.current);
     if (lastMsg.current && fresh.length) {
@@ -47,12 +47,13 @@ export function Play() {
   const s = data.session;
   const g = data.group;
   const shared = data.kind === 'g';
+  const failed = failedQueue();
   const active = g?.members.find((m: any) => m.id === g.active_student_id) || null;
   const meId = shared ? g?.active_student_id : data.me?.id;
 
   async function switchTo(id: string) {
     setData({ ...data, group: { ...g, active_student_id: id } });
-    try { await api('/api/me/switch', { as: 's', body: { student_id: id, device_id: deviceId() } }); }
+    try { const r = await api('/api/me/switch', { as: 's', body: { student_id: id, device_id: deviceId() } }); setToken('s', r.token); }
     catch (e: any) { toast(e.message, 'err'); }
     reload();
   }
@@ -76,6 +77,16 @@ export function Play() {
         )}
         {!shared && data.me && <p className="muted">Xin chào <b>{data.me.name}</b> · ⭐ {data.me.xp} XP</p>}
       </header>
+
+      {failed.length > 0 && (
+        <div className="card err-box" role="alert">
+          <p>⚠️ {failed.length} bài chưa gửi được: {failed[0].failed} Bài vẫn còn trên máy, em báo thầy/cô nhé.</p>
+          <div className="row wrap">
+            <Btn kind="soft" onClick={async () => { await retryFailed(); await reload(); }}>Gửi lại</Btn>
+            <Btn kind="ghost" onClick={() => { if (confirm('Bỏ các bài chưa gửi được? Không lấy lại được.')) { dropFailed(); return reload(); } }}>Bỏ</Btn>
+          </div>
+        </div>
+      )}
 
       {inbox.length > 0 && <div className="inbox">{inbox.map((m) => (
         <div key={m.id} className="teacher-msg" onClick={() => setInbox((x) => x.filter((y) => y.id !== m.id))}>📣 <b>{m.sender_name}:</b> {m.content} <small>(chạm để ẩn)</small></div>
@@ -147,8 +158,8 @@ function TaskDoer({ task, group, meId, shared, onDone }: { task: any; group: any
     const answer = task.type === 'quiz' ? { choices } : task.type === 'short_answer' ? { text } : task.type === 'practice' ? { checked, note } : { image: img, note };
     if (task.type === 'quiz' && choices.some((x) => x === null) && !confirm('Còn câu chưa chọn. Nộp luôn?')) return;
     if (task.type === 'photo' && !img) throw new Error('Em chụp ảnh trước nhé.');
-    const r = await submitWithQueue('/api/me/submit', { task_id: task.id, answer, tagged_ids: [...tagged], client_id: uid() });
-    if (r.queued) { toast('📡 Mất mạng: bài đã lưu trên máy, sẽ tự gửi khi có mạng'); return; }
+    const r = await submitWithQueue('/api/me/submit', { task_id: task.id, answer, tagged_ids: [...tagged], student_id: meId, client_id: uid() });
+    if (r.queued) { toast('📡 Chưa gửi được: bài đã lưu trên máy, sẽ tự gửi lại'); return; }
     setResult(r.data);
     if (r.data.status === 'graded') toast(`🎉 +${r.data.score} điểm`);
     else toast('📨 Đã nộp, chờ thầy/cô chấm');

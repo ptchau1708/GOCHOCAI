@@ -127,3 +127,25 @@ export function downloadCsv(name: string, rows: (string | number)[][]) {
   a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
+
+// ── Đăng nhập bằng tài khoản OPEN-EDU ─────────────────────────
+// GócHọc không hỏi mật khẩu: chuyển sang OPEN-EDU, OPEN-EDU hỏi đăng nhập rồi mở GócHọc qua LTI.
+let cfgCache: Promise<{ openeduLoginUrl: string | null; selfRegister: boolean }> | null = null;
+export function useAppConfig() {
+  const [cfg, setCfg] = useState<{ openeduLoginUrl: string | null; selfRegister: boolean } | null>(null);
+  useEffect(() => {
+    cfgCache ??= fetch('/api/config').then((r) => r.json()).catch(() => ({ openeduLoginUrl: null, selfRegister: false }));
+    void cfgCache.then(setCfg);
+  }, []);
+  return cfg;
+}
+export function goOpenEdu(url: string) {
+  try { (window.top || window).location.href = url; } catch { window.location.href = url; }
+}
+export function OpenEduButton({ url, label = 'Đăng nhập bằng OPEN-EDU' }: { url: string; label?: string }) {
+  return (
+    <button type="button" className="btn big openedu-btn" onClick={() => goOpenEdu(url)}>
+      🔑 {label}
+    </button>
+  );
+}

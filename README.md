@@ -12,16 +12,24 @@ App gồm **1 trang web** (Vite + React) và **1 hàm máy chủ** (Vercel), d�
 | Học sinh | Vào bằng mã 4 số (bàn phím số to) hoặc mở thẳng từ OPEN-EDU; Quick Switch trên máy dùng chung; nộp bài theo đúng cách chấm; hỏi bot (gợi ý dần, không cho đáp án); nhắn thầy/cô; hồ sơ XP, huy hiệu, điểm tách 3 loại; mất mạng vẫn nộp (tự gửi lại); cài lên màn hình chính (PWA) |
 | LTI 1.3 | Đăng nhập OIDC, kiểm đủ id_token (chữ kí, iss, aud, exp, nonce, deployment_id, state dùng 1 lần); chạy trong khung Safari/iPad (kho lưu trữ nền tảng); Deep Linking (thầy/cô giao phiên thành Trang học); AGS gửi tổng điểm phiên; xAPI gửi từng câu kèm mã kĩ năng; hàng đợi gửi lại khi lỗi; nhiều nền tảng cùng lúc (OPEN-EDU, Moodle…) |
 
-Đã kiểm thử: `npm run test:lti` (luồng lớp học đầu–cuối, 18/18), `npm run test:full` (82 tình huống: LTI đúng/sai, bảo mật, 3 cách chấm, luân chuyển, gửi điểm khi nền tảng lỗi, 35 HS cùng lúc — 82/82), và 30 thao tác trên giao diện thật (máy tính + điện thoại) — 30/30. Cả hai lệnh thử cần `DATABASE_URL` trỏ tới một CSDL Postgres **thử nghiệm** (đừng dùng CSDL thật).
+Đã kiểm thử: `npm run test:lti` (luồng lớp học đầu–cuối, 18/18), `npm run test:full` (92 tình huống: LTI đúng/sai, bảo mật, 3 cách chấm, luân chuyển, gửi điểm khi nền tảng lỗi, 35 HS cùng lúc, nhiều lớp/nhiều thầy cô — 92/92; thêm `TEST_ADMIN_URL` có bảng OPEN-EDU giả thì 98/98), `npm run test:hangdoi` (nộp bài khi mất mạng, 8/8, không cần CSDL). Hai lệnh đầu cần `DATABASE_URL` trỏ tới một CSDL Postgres **thử nghiệm** (đừng dùng CSDL thật).
 
 ## Triển khai (khoảng 30 phút)
 
-### 1. Supabase (dự án RIÊNG)
-1. supabase.com → **New project** (tên `gochoc-ai`, vùng Singapore). Gói miễn phí cho 2 dự án; OPEN-EDU dùng 1, GócHọc dùng 1.
-2. **SQL Editor** → dán toàn bộ `db/schema.sql` → **Run**.
-3. **Connect → Transaction pooler** → chép chuỗi kết nối (cổng **6543**), thay `[YOUR-PASSWORD]` → đây là `DATABASE_URL`.
+### 1. Supabase — dùng CHUNG dự án OPEN-EDU, ngăn riêng `gochoc`
+GócHọc nằm trong dự án Supabase của OPEN-EDU (`dhrkppsbamebiklosmzn`), ở **ngăn (schema) riêng `gochoc`**, giống app viết văn dùng ngăn `banviet`:
+- Tài khoản CSDL riêng `gochoc_app`: chủ ngăn `gochoc`, tự vào đúng ngăn (`search_path = gochoc`), **không có quyền gì** với `v2` (OPEN-EDU), `banviet`, `auth`.
+- Khóa công khai (anon) của Supabase không đọc được ngăn `gochoc`.
+- Cài đặt: `db/schema-chung-openedu.sql` (đã chạy sẵn ngày 07/12/2026). Muốn cài vào một dự án riêng thì dùng `db/schema.sql`.
+- **Bản 6.1:** CSDL cài ngày 07/12/2026 cần thêm `db/nang-cap-6.1.sql` (đã chạy ngày 22/12/2026 trên dự án OPEN-EDU).
+- `DATABASE_URL` dạng: `postgresql://gochoc_app.dhrkppsbamebiklosmzn:MAT_KHAU@aws-…-ap-south-1.pooler.supabase.com:6543/postgres`
+  (tên máy chủ pooler xem ở Supabase → dự án OPEN-EDU → **Connect → Transaction pooler**).
+- Dữ liệu GócHọc và OPEN-EDU vẫn trao đổi qua **LTI 1.3** (điểm, xAPI), không đọc chéo bảng của nhau.
 
-Mọi bảng đã bật RLS và không mở quyền nào: khóa công khai của Supabase không đọc được dữ liệu HS; chỉ máy chủ của app đọc được.
+### 1b. Dùng chung tài khoản OPEN-EDU
+- GV, HS **không có tài khoản riêng ở GócHọc**: vào bằng nút **Đăng nhập bằng OPEN-EDU** (đặt `OPENEDU_LOGIN_URL`) hoặc mở GócHọc từ OPEN-EDU. GócHọc không bao giờ hỏi mật khẩu OPEN-EDU.
+- Để `TEACHER_INVITE_CODE` trống → tắt tạo tài khoản bằng email.
+- Lấy sẵn danh sách HS của lớp: quản trị chạy `db/cau-noi-openedu.sql` **một lần** trong Supabase (SQL Editor, dự án OPEN-EDU). Tệp tạo hàm `gochoc_oe.roster(mã lớp)` chỉ trả **mã + họ tên HS của đúng lớp**; `gochoc_app` vẫn không đọc được bảng nào của OPEN-EDU. Chưa chạy thì danh sách tự đầy dần khi từng em mở app.
 
 ### 2. Khóa LTI
 ```bash
@@ -33,7 +41,7 @@ npm run keys        # tạo private.key, public.key và in ra 1 dòng cho LTI_PR
 ### 3. Vercel
 1. Đưa thư mục này lên GitHub (kho riêng tư) → vercel.com → **Add New Project** → chọn kho.
 2. **Environment Variables** (xem `.env.example`):
-   - `DATABASE_URL`, `APP_SECRET` (chuỗi ngẫu nhiên ≥ 32 kí tự), `APP_URL` (ví dụ `https://gochoc-ai.vercel.app`)
+   - `DATABASE_URL`, `APP_SECRET` (chuỗi ngẫu nhiên ≥ 32 kí tự), `APP_URL` (địa chỉ thật của app: `https://gochocai.vercel.app`)
    - `LTI_PRIVATE_KEY` (dòng in ra ở bước 2)
    - tuỳ chọn: `GEMINI_API_KEY` (aistudio.google.com/apikey), `TEACHER_INVITE_CODE`
 3. **Deploy**. Mở `https://<app>/api/health` thấy `"ok":true` là chạy.
@@ -72,7 +80,9 @@ server/scoring.ts     3 cách chấm, giữ điểm cao nhất, XP
 server/ai.ts          Gemini (không gửi họ tên HS) + bot dự phòng không cần AI
 src/                  giao diện: teacher/, student/, Observer.tsx
 db/schema.sql         cơ sở dữ liệu
+db/nang-cap-6.1.sql   nâng cấp CSDL đã cài trước đó
 tests/e2e.ts          kiểm thử đầu–cuối với nền tảng LTI giả lập
+tests/full.ts         kiểm thử đầy đủ; tests/hang-doi.ts: nộp bài khi mất mạng
 ```
 
 ## Lưu ý an toàn dữ liệu trẻ em

@@ -1,6 +1,6 @@
 import { sql } from './db.js';
 import { env } from './env.js';
-import { flushOutbox, queueSessionScore, queueXapi, type XapiItem } from './lti/services.js';
+import { fillLinks, flushOutbox, queueSessionScore, queueXapi, type XapiItem } from './lti/services.js';
 
 export type ScoringMode = 'individual' | 'group_equal' | 'group_leader_tag';
 
@@ -8,7 +8,8 @@ export type ScoringMode = 'individual' | 'group_equal' | 'group_leader_tag';
 export function gradeQuiz(content: any, answers: unknown, points: number) {
   const qs: any[] = content?.questions || [];
   const arr = Array.isArray(answers) ? answers : [];
-  const detail = qs.map((q, i) => ({ correct: Number(arr[i]) === Number(q.answer), chosen: arr[i] ?? null }));
+  // Câu bỏ trống là null: phải loại trước, vì Number(null) = 0 sẽ trùng đáp án A
+  const detail = qs.map((q, i) => ({ correct: Number.isInteger(arr[i]) && arr[i] === Number(q.answer), chosen: arr[i] ?? null }));
   const correct = detail.filter((d) => d.correct).length;
   const score = qs.length ? Math.round((points * correct / qs.length) * 100) / 100 : 0;
   return { score, correct, total: qs.length, detail };
@@ -50,6 +51,7 @@ export async function recomputeXp(studentIds: string[]) {
 export async function afterScoreChange(sessionId: string, studentIds: string[], xapi: XapiItem[] = []) {
   if (!env.ltiConfig) return;
   try {
+    await fillLinks(sessionId);
     await queueXapi(xapi);
     await queueSessionScore(sessionId, studentIds);
     await flushOutbox({ sessionId, budgetMs: 4000 });

@@ -88,6 +88,16 @@ export function LiveClass({ id }: { id: string }) {
         </section>
       )}
 
+      {s.status === 'ended' && (
+        <section className="card row between">
+          <span>{data.pending_grading > 0 ? <>Còn <b>{data.pending_grading}</b> bài chờ chấm. Chấm xong, điểm tự cập nhật sang OPEN-EDU.</> : 'Đã chấm hết các bài.'}</span>
+          <div className="row">
+            <Btn kind={data.pending_grading > 0 ? 'primary' : 'ghost'} onClick={() => setGrading(true)}>{data.pending_grading > 0 ? `✍️ Chấm bài (${data.pending_grading})` : '📂 Bài nộp'}</Btn>
+            <Btn kind="ghost" onClick={() => setChats(null)}>💬 Xem chat bot</Btn>
+          </div>
+        </section>
+      )}
+
       <div className="two-col">
         <section className="card">
           <h3>✉️ Tin nhắn</h3>
@@ -187,7 +197,7 @@ function Lobby({ id, data, reload }: { id: string; data: any; reload: () => void
   );
 }
 
-function Grading({ id, onClose }: { id: string; onClose: () => void }) {
+export function Grading({ id, onClose }: { id: string; onClose: () => void }) {
   const [all, setAll] = useState(false);
   const { data, reload } = useLoad(() => api(`/api/teacher/sessions/${id}/submissions${all ? '' : '?status=pending'}`, { as: 't' }), [id, all]);
   return (
@@ -213,7 +223,7 @@ function GradeItem({ sb, onDone }: { sb: any; onDone: () => void }) {
       <div className="row wrap">
         <label>Điểm (/{sb.max_score})<input type="number" step={0.5} min={0} max={sb.max_score} value={score} onChange={(e) => setScore(e.target.value)} style={{ width: 90 }} /></label>
         <label className="grow">Nhận xét cho HS<input value={fb} onChange={(e) => setFb(e.target.value)} /></label>
-        <Btn onClick={async () => { await api(`/api/teacher/submissions/${sb.id}/grade`, { as: 't', body: { score: Number(score), feedback: fb } }); toast('Đã chấm'); onDone(); }}>✔ {sb.status === 'pending' ? 'Chấm' : 'Chấm lại'}</Btn>
+        <Btn disabled={String(score).trim() === ''} onClick={async () => { await api(`/api/teacher/submissions/${sb.id}/grade`, { as: 't', body: { score: Number(score), feedback: fb } }); toast('Đã chấm'); onDone(); }}>✔ {sb.status === 'pending' ? 'Chấm' : 'Chấm lại'}</Btn>
       </div>
     </div>
   );
@@ -247,7 +257,7 @@ function LtiPanel({ id, lti }: { id: string; lti: any }) {
   return (
     <section className="card">
       <h3>🔗 OPEN-EDU / LTI</h3>
-      <p>{lti.linked_students} HS mở bài từ nền tảng · đã gửi {lti.sent || 0} · đang chờ {lti.waiting || 0}</p>
+      <p>{lti.linked_students} HS nhận điểm ở nền tảng · đã gửi {lti.sent || 0} · đang chờ {lti.waiting || 0}</p>
       {lti.last_error && <p className="err-text">Lỗi gần nhất: {lti.last_error}</p>}
       <Btn kind="soft" onClick={async () => { const r = await api(`/api/teacher/sessions/${id}/lti/flush`, { as: 't', body: {} }); toast(r.skipped ? 'App chưa cấu hình LTI' : `Đã gửi ${r.sent}, lỗi ${r.failed}`); }}>📤 Gửi lại điểm</Btn>
       <p className="muted">Điểm từng em gửi về <b>Hồ sơ học sinh → Hoạt động ở ứng dụng khác</b>; câu trắc nghiệm có mã kĩ năng được tính vào mức thành thạo.</p>

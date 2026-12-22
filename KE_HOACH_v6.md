@@ -11,6 +11,7 @@ V5 là bản kế hoạch; v6 là **mã nguồn chạy được** kèm kế ho�
 | Đối tượng chung (THCS/THPT, `middle_school`) | Mặc định **tiểu học, lớp 5**; bot nói câu ngắn, xưng "mình – em" | Thực tế dạy lớp 5 |
 | Đăng nhập HS bằng tài khoản Supabase | HS **mở từ OPEN-EDU** (LTI, biết đúng em là ai) hoặc **mã 4 số + chọn tên** | HS tiểu học không nhớ mật khẩu; không tạo thêm tài khoản |
 | Frontend gọi thẳng Supabase, bảo mật bằng RLS | Mọi dữ liệu đi qua **1 hàm máy chủ**; RLS bật nhưng khóa hết quyền công khai | Dữ liệu trẻ em; LTI bắt buộc có máy chủ giữ khóa bí mật |
+| Supabase riêng | **Dùng chung dự án OPEN-EDU**, ngăn riêng `gochoc`, tài khoản `gochoc_app` không chạm được dữ liệu OPEN-EDU | Gọn một chỗ, giữ suất dự án miễn phí; an toàn như app viết văn (`banviet`) |
 | Realtime WebSocket | **Hỏi lại mỗi 4 giây** | Đơn giản, chạy ổn với mạng yếu, đủ cho 1 lớp |
 | RAG pgvector + embedding | Bot đọc thẳng **ô Kiến thức của góc** (≤ 6.000 chữ) | Mỗi góc chỉ vài đoạn; bớt chi phí, bớt lỗi |
 | Gemini 2.0 Flash (sắp ngừng) | `gemini-flash-lite-latest`, đổi được bằng biến môi trường; **không có khóa vẫn chạy** (bot gợi ý theo nội dung GV) | Không phải trả phí API; không phụ thuộc 1 phiên bản |
@@ -29,7 +30,7 @@ Trình duyệt HS / GV / TV lớp ──► Vercel: trang web (React, PWA)
                                 ▼
                          Vercel: 1 hàm máy chủ  /api/*  /lti/*
                           │            │              │
-             Supabase riêng (Postgres)  Gemini (tuỳ chọn)  OPEN-EDU (LTI 1.3: OIDC, AGS, xAPI, Deep Linking)
+             Supabase OPEN-EDU, ngăn gochoc  Gemini (tuỳ chọn)  OPEN-EDU (LTI 1.3: OIDC, AGS, xAPI, Deep Linking)
 ```
 
 - Gói Vercel miễn phí giới hạn 12 hàm → gộp tất cả vào **1 hàm** (`api/index.ts`).

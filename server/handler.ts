@@ -6,6 +6,7 @@ import { ltiFinish, ltiLaunch, ltiLogin } from './lti/oidc.js';
 import { toolKeys } from './lti/config.js';
 import { aiEnabled } from './ai.js';
 import { env } from './env.js';
+import { sql } from './db.js';
 
 const router = new Router();
 teacherRoutes(router);
@@ -17,7 +18,15 @@ router.raw('POST', '/lti/login', ({ req, res }) => ltiLogin(req, res));
 router.raw('POST', '/lti/launch', ({ req, res }) => ltiLaunch(req, res));
 router.raw('POST', '/lti/finish', ({ req, res }) => ltiFinish(req, res));
 router.get('/lti/jwks', async () => ({ keys: [(await toolKeys()).jwk] }));
-router.get('/api/health', () => ({ ok: true, ai: aiEnabled(), lti: !!env.ltiConfig, time: new Date().toISOString() }));
+// Kiểm tra sau khi triển khai: có vào được CSDL không, đang dùng ngăn (schema) nào
+router.get('/api/health', async () => {
+  let database: string;
+  try {
+    const [r] = await sql()`select current_schema() s, (select count(*)::int from information_schema.tables where table_schema = current_schema() and table_name = 'sessions') ok`;
+    database = r.ok ? `đã kết nối (ngăn ${r.s})` : `kết nối được nhưng ngăn ${r.s} chưa có bảng của GócHọc`;
+  } catch (e: any) { database = 'LỖI: ' + String(e?.message || e).slice(0, 160); }
+  return { ok: true, database, ai: aiEnabled(), lti: !!env.ltiConfig, time: new Date().toISOString() };
+});
 
 function pathOf(req: Req) {
   const u = new URL(req.url || '/', 'http://x');

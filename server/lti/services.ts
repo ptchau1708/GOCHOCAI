@@ -4,6 +4,8 @@ import { sql } from '../db.js';
 import { env } from '../env.js';
 import { HttpError } from '../http.js';
 import { findRegistration, toolKeys, type Registration } from './config.js';
+import { CLAIM } from './claims.js';
+import { duplicateSession } from '../domain.js';
 
 const SCOPES = [
   'https://purl.imsglobal.org/spec/lti-ags/scope/score',
@@ -14,11 +16,18 @@ const SCOPES = [
 
 // ── Access token (OAuth2 client_credentials + client_assertion kí RS256) ──
 const tokenCache = new Map<string, { token: string; exp: number; scope: string }>();
+const tokenPending = new Map<string, Promise<string>>();   // gửi song song vẫn chỉ xin 1 mã
 
 async function accessToken(reg: Registration, wantXapi: boolean): Promise<string> {
   const key = `${reg.issuer}|${reg.clientId}|${wantXapi}`;
   const hit = tokenCache.get(key);
   if (hit && hit.exp > Date.now() + 60_000) return hit.token;
+  let p = tokenPending.get(key);
+  if (!p) { p = requestToken(reg, wantXapi, key).finally(() => tokenPending.delete(key)); tokenPending.set(key, p); }
+  return p;
+}
+
+async function requestToken(reg: Registration, wantXapi: boolean, key: string): Promise<string> {
   const { priv, kid } = await toolKeys();
   const assertion = await new SignJWT({})
     .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
@@ -48,14 +57,21 @@ export async function buildDeepLinkResponse(ticket: string, teacherId: string, s
   if (!sessionIds.length) throw new HttpError(400, 'Chưa chọn phiên nào.');
   if (!s.accept_multiple && sessionIds.length > 1) throw new HttpError(400, 'Nền tảng chỉ nhận 1 bài mỗi lần.');
   const rows = await db`
-    select s.id, s.title, s.subject, coalesce(sum(t.points), 0)::int pts
+    select s.id, s.title, s.subject, s.class_id, coalesce(sum(t.points), 0)::int pts
     from sessions s left join stations st on st.session_id = s.id left join tasks t on t.station_id = st.id
     where s.id in ${db(sessionIds)} and s.teacher_id = ${teacherId}
     group by s.id order by s.created_at`;
   if (!rows.length) throw new HttpError(400, 'Không tìm thấy phiên đã chọn.');
-  if (t.payload.class_id) {
-    // gắn phiên vào lớp của nền tảng để HS lớp đó mở được
-    await db`update sessions set class_id = ${t.payload.class_id} where id in ${db(rows.map((r) => r.id))} and teacher_id = ${teacherId}`;
+  // Vé chỉ dùng 1 lần: giữ vé trước khi tạo bản sao, để bấm hai lần không sinh phiên thừa
+  const [mine] = await db`update lti_tickets set used = true where ticket = ${ticket} and used = false returning ticket`;
+  if (!mine) throw new HttpError(400, 'Phiên chọn bài đã hết hạn. Thầy/cô mở lại “Chọn bài trong app” nhé.');
+  const cls = t.payload.class_id as string | null;
+  if (cls) for (const r of rows) {
+    if (r.class_id === cls) continue;
+    // Phiên đang thuộc lớp khác → giao BẢN SAO. Chuyển phiên sang lớp mới thì HS lớp cũ không mở được nữa.
+    if (r.class_id) r.id = await duplicateSession(r.id, teacherId, cls, r.title);
+    // Phiên chưa gắn lớp → gắn vào lớp của nền tảng để HS lớp đó mở được
+    else await db`update sessions set class_id = ${cls} where id = ${r.id} and teacher_id = ${teacherId}`;
   }
   const items = rows.slice(0, 50).map((r) => ({
     type: 'ltiResourceLink',
@@ -80,7 +96,6 @@ export async function buildDeepLinkResponse(ticket: string, teacherId: string, s
     .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
     .setIssuer(reg.clientId).setAudience(reg.issuer).setIssuedAt().setExpirationTime('10m')
     .sign(priv);
-  await db`update lti_tickets set used = true where ticket = ${ticket}`;
   return { returnUrl: s.deep_link_return_url as string, jwt };
 }
 
@@ -89,6 +104,34 @@ export const uuidFrom = (s: string) => {
   const h = createHash('sha256').update(s).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
+
+// Ghi cột điểm của phiên cho MỌI em trong lớp có tài khoản trên nền tảng (cột điểm là của bài, không của riêng em nào).
+// isPage = mở đúng bài đã giao → cột điểm chắc chắn đúng, được thay cột cũ; mở cả app thì chỉ điền khi còn trống.
+export async function linkClass(sessionId: string, classId: string, reg: Registration, claims: Record<string, any>, isPage: boolean) {
+  const ags = claims[CLAIM.ags] || {}, xapi = claims[CLAIM.xapi] || {};
+  if (!ags.lineitem && !xapi.endpoint) return;
+  // order by: các em mở cùng lúc luôn khóa dòng theo một thứ tự, không khóa chéo nhau
+  await sql()`
+    insert into lti_links (student_id, session_id, iss, client_id, sub, context_id, lineitem, lineitems, xapi_endpoint)
+    select st.id, ${sessionId}, st.lti_iss, ${reg.clientId}, st.lti_sub, ${String(claims[CLAIM.context]?.id ?? '')}, ${ags.lineitem || null}, ${ags.lineitems || null}, ${xapi.endpoint || null}
+    from students st where st.class_id = ${classId} and st.lti_iss = ${reg.issuer} and st.lti_sub is not null order by st.id
+    on conflict (student_id, session_id) do update set
+      lineitem = case when ${isPage} then coalesce(excluded.lineitem, lti_links.lineitem) else coalesce(lti_links.lineitem, excluded.lineitem) end,
+      lineitems = coalesce(excluded.lineitems, lti_links.lineitems), xapi_endpoint = coalesce(excluded.xapi_endpoint, lti_links.xapi_endpoint),
+      sub = excluded.sub, updated_at = now()`;
+}
+
+// Em được thêm vào lớp sau khi bài đã mở: chép cột điểm từ bạn cùng phiên
+export async function fillLinks(sessionId: string) {
+  await sql()`
+    insert into lti_links (student_id, session_id, iss, client_id, sub, context_id, lineitem, lineitems, xapi_endpoint)
+    select st.id, l.session_id, l.iss, l.client_id, st.lti_sub, l.context_id, l.lineitem, l.lineitems, l.xapi_endpoint
+    from (select * from lti_links where session_id = ${sessionId} order by updated_at desc limit 1) l
+    join sessions s on s.id = l.session_id
+    join students st on st.class_id = s.class_id and st.lti_iss = l.iss and st.lti_sub is not null
+    order by st.id
+    on conflict do nothing`;
+}
 
 // Tổng điểm của 1 HS trong 1 phiên → 1 điểm AGS (gửi lại thì nền tảng cập nhật, không nhân đôi)
 export async function queueSessionScore(sessionId: string, studentIds: string[]) {
@@ -102,9 +145,13 @@ export async function queueSessionScore(sessionId: string, studentIds: string[])
   for (const l of links) {
     const [agg] = await db`
       select coalesce(sum(score), 0)::numeric got, count(*)::int n,
-             (select count(*)::int from submissions sb where sb.session_id = ${sessionId} and sb.status = 'pending' and ${l.student_id} = any(sb.submitted_for)) pending
+             (select count(*)::int from submissions sb where sb.session_id = ${sessionId} and sb.status = 'pending' and ${l.student_id} = any(sb.submitted_for)) pending,
+             exists (select 1 from submissions sb where sb.session_id = ${sessionId} and ${l.student_id} = any(sb.submitted_for))
+               or exists (select 1 from lti_outbox o where o.dedupe_key = ${'score:' + l.student_id + ':' + sessionId}) took_part
       from score_entries where session_id = ${sessionId} and student_id = ${l.student_id}`;
     const ended = ses.status === 'ended';
+    // Em vắng không bị gửi điểm 0; em đã mở bài mà không làm thì nhận 0 khi hết phiên
+    if (!agg.n && !agg.took_part && !(ended && l.opened_at)) continue;
     const body = {
       userId: l.sub,
       scoreGiven: Math.round(Number(agg.got) * 100) / 100,
@@ -117,7 +164,7 @@ export async function queueSessionScore(sessionId: string, studentIds: string[])
     await db`
       insert into lti_outbox (kind, student_id, session_id, iss, client_id, url, body, dedupe_key)
       values ('score', ${l.student_id}, ${sessionId}, ${l.iss}, ${l.client_id}, ${l.lineitem.replace(/\/$/, '') + '/scores'}, ${db.json(body)}, ${'score:' + l.student_id + ':' + sessionId})
-      on conflict (dedupe_key) do update set body = excluded.body, sent_at = null, attempts = 0, last_error = null, created_at = now()`;
+      on conflict (dedupe_key) do update set url = excluded.url, body = excluded.body, sent_at = null, attempts = 0, last_error = null, created_at = now()`;
   }
 }
 
@@ -169,7 +216,7 @@ export async function flushOutbox(opts: { sessionId?: string; budgetMs?: number 
   const db = sql();
   const deadline = Date.now() + (opts.budgetMs ?? 6000);
   const rows = await db`
-    select * from lti_outbox
+    select *, created_at::text ver from lti_outbox
     where sent_at is null and attempts < 8 ${opts.sessionId ? db`and session_id = ${opts.sessionId}` : db``}
     order by created_at limit 200`;
   let sent = 0, failed = 0;
@@ -181,12 +228,11 @@ export async function flushOutbox(opts: { sessionId?: string; budgetMs?: number 
     if (arr.length < 50) arr.push(r);
     groups.set(k, arr);
   }
-  for (const [k, batch] of groups) {
-    if (Date.now() > deadline) break;
+  const send = async (batch: any[], isX: boolean): Promise<void> => {
+    if (Date.now() > deadline) return;
     const first = batch[0];
     try {
       const reg = findRegistration(first.iss, first.client_id);
-      const isX = k.startsWith('xapi');
       const token = await accessToken(reg, isX);
       const r = await fetch(first.url, {
         method: 'POST',
@@ -196,13 +242,30 @@ export async function flushOutbox(opts: { sessionId?: string; budgetMs?: number 
         body: JSON.stringify(isX ? batch.map((b) => b.body) : first.body),
         signal: AbortSignal.timeout(8000),
       });
-      if (!r.ok) throw new Error(`${r.status} ${(await r.text()).slice(0, 300)}`);
-      await db`update lti_outbox set sent_at = now(), last_error = null where id in ${db(batch.map((b) => b.id))}`;
+      if (!r.ok) {
+        const text = (await r.text()).slice(0, 300);
+        // Nền tảng từ chối cả gói vì 1 em (vd. đã chuyển lớp) → gửi riêng từng em để bạn khác không mất dữ liệu
+        const byStudent = new Map<string, any[]>();
+        for (const b of batch) byStudent.set(b.student_id, [...(byStudent.get(b.student_id) || []), b]);
+        if (isX && (r.status === 400 || r.status === 403) && byStudent.size > 1) {
+          for (const part of byStudent.values()) await send(part, true);
+          return;
+        }
+        throw new Error(`${r.status} ${text}`);
+      }
+      // Chỉ đánh dấu đã gửi nếu điểm chưa đổi trong lúc gửi; đã đổi thì để lần sau gửi bản mới
+      if (isX) await db`update lti_outbox set sent_at = now(), last_error = null where id in ${db(batch.map((b) => b.id))}`;
+      else await db`update lti_outbox set sent_at = now(), last_error = null where id = ${first.id} and created_at::text = ${first.ver}`;
       sent += batch.length;
     } catch (e: any) {
       failed += batch.length;
       await db`update lti_outbox set attempts = attempts + 1, last_error = ${String(e?.message || e).slice(0, 500)} where id in ${db(batch.map((b) => b.id))}`;
     }
-  }
+  };
+  // Gửi 5 mục cùng lúc: cả lớp nhận điểm kịp trong thời gian cho phép khi kết thúc phiên
+  const jobs = [...groups];
+  await Promise.all(Array.from({ length: Math.min(5, jobs.length) }, async () => {
+    for (let j = jobs.shift(); j; j = jobs.shift()) await send(j[1], j[0].startsWith('xapi'));
+  }));
   return { sent, failed, skipped: false };
 }

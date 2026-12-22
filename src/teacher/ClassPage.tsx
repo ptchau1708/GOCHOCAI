@@ -16,7 +16,10 @@ export function ClassPage({ id }: { id: string }) {
       <div className="two-col">
         <section className="card">
           <h3>Danh sách ({students.length} HS)</h3>
-          {c.lti_iss && <p className="info">Lớp đồng bộ từ OPEN-EDU: HS tự xuất hiện khi các em mở GócHọc AI lần đầu. Thầy/cô chỉ cần sửa giới tính để chia nhóm cân bằng.</p>}
+          {c.lti_iss && <div className="info">
+            Lớp của OPEN-EDU: danh sách HS lấy từ OPEN-EDU (dùng chung tài khoản). Thầy/cô chỉ cần chọn giới tính để chia nhóm cân bằng.
+            <div><Btn kind="soft" onClick={async () => { const r = await api(`/api/teacher/classes/${id}/sync`, { as: 't', body: {} }); toast(r.synced ? `Đã lấy ${r.total} HS (thêm mới ${r.added})` : r.reason, r.synced ? 'ok' : 'err'); reload(); }}>🔄 Lấy lại danh sách từ OPEN-EDU</Btn></div>
+          </div>}
           <table className="table">
             <thead><tr><th>Họ tên</th><th>Giới tính</th><th>XP</th><th></th></tr></thead>
             <tbody>{students.map((s: any) => (

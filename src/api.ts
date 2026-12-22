@@ -17,8 +17,8 @@ export function decodeToken(t: string): any {
 
 export class ApiError extends Error { constructor(public status: number, msg: string) { super(msg); } }
 
-export async function api<T = any>(path: string, opts: { as?: Kind; method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
-  const token = opts.as ? getToken(opts.as) : null;
+export async function api<T = any>(path: string, opts: { as?: Kind; method?: string; body?: unknown; signal?: AbortSignal; token?: string } = {}): Promise<T> {
+  const token = opts.token || (opts.as ? getToken(opts.as) : null);
   let r: Response;
   try {
     r = await fetch(path, {
@@ -32,27 +32,59 @@ export async function api<T = any>(path: string, opts: { as?: Kind; method?: str
   }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    if (r.status === 401 && opts.as) setToken(opts.as, null);
+    if (r.status === 401 && opts.as && !opts.token) setToken(opts.as, null);
     throw new ApiError(r.status, j.error || `Lỗi ${r.status}`);
   }
   return j as T;
 }
 
 // ── Hàng đợi nộp bài khi mất mạng (offline-first) ─────────────
+// Mỗi bài giữ mã phiên lúc bấm Nộp: máy đã chuyển sang phiên khác thì bài cũ vẫn về đúng phiên của nó.
+// Bài chỉ rời máy khi máy chủ đã nhận, hoặc khi em tự bấm "Bỏ".
 const QKEY = 'gochoc_queue';
-type Queued = { path: string; body: any; at: number };
-const readQ = (): Queued[] => { try { return JSON.parse(store()?.getItem(QKEY) || '[]'); } catch { return []; } };
-const writeQ = (q: Queued[]) => { try { store()?.setItem(QKEY, JSON.stringify(q)); } catch { /* đầy bộ nhớ */ } };
-export const queueSize = () => readQ().length;
+export type Queued = { id: string; path: string; body: any; at: number; token: string | null; tries: number; failed?: string };
+let memQ: Queued[] = [];   // trình duyệt chặn bộ nhớ (vd. khung trên Safari): giữ tạm trong trang
+const readQ = (): Queued[] => {
+  const s = store();
+  if (!s) return memQ;
+  try {
+    const q = JSON.parse(s.getItem(QKEY) || '[]');
+    // bài lưu từ bản cũ chưa có id/token
+    return q.map((x: any, i: number) => ({ tries: 0, token: null, ...x, id: x.id || x.body?.client_id || `cu-${x.at}-${i}` }));
+  } catch { return []; }
+};
+const writeQ = (q: Queued[]): boolean => {
+  const s = store();
+  if (!s) { memQ = q; return true; }
+  try { s.setItem(QKEY, JSON.stringify(q)); return true; } catch { return false; }
+};
+export const queueSize = () => readQ().filter((x) => !x.failed).length;
+export const failedQueue = () => readQ().filter((x) => x.failed);
+export const retryFailed = () => { writeQ(readQ().map((x) => ({ ...x, failed: undefined, tries: 0 }))); return flushQueue(); };
+export const dropFailed = () => { writeQ(readQ().filter((x) => !x.failed)); };
+
+// Lỗi tạm thời (mất mạng, máy chủ bận) → giữ bài để gửi lại
+const isTemporary = (e: unknown) => e instanceof ApiError && (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500);
 
 export async function submitWithQueue(path: string, body: any) {
   try {
     return { queued: false, data: await api(path, { as: 's', body }) };
   } catch (e) {
-    if (e instanceof ApiError && e.status === 0) {
-      writeQ([...readQ(), { path, body, at: Date.now() }]);
-      return { queued: true, data: null };
-    }
+    if (!isTemporary(e)) throw e;
+    const item: Queued = { id: body.client_id || uid(), path, body, at: Date.now(), token: getToken('s'), tries: 0 };
+    if (!writeQ([...readQ(), item])) throw new Error('Chưa gửi được và máy đã hết chỗ lưu. Em giữ nguyên bài, có mạng thì bấm Nộp lại nhé.');
+    return { queued: true, data: null };
+  }
+}
+
+async function sendQueued(x: Queued) {
+  const cur = getToken('s');
+  try { return await api(x.path, { as: 's', body: x.body, token: x.token || undefined }); }
+  catch (e) {
+    // Mã cũ hết hạn hoặc máy nhóm đã đặt lại: dùng mã hiện tại nếu vẫn đúng phiên và đúng người
+    const o = x.token && decodeToken(x.token), n = cur && decodeToken(cur);
+    const same = o && n && cur !== x.token && o.ses === n.ses && o.k === n.k && (o.k === 'g' ? o.grp === n.grp : o.sub === n.sub);
+    if (e instanceof ApiError && e.status === 401 && same) return api(x.path, { as: 's', body: x.body, token: cur });
     throw e;
   }
 }
@@ -62,19 +94,23 @@ export async function flushQueue() {
   if (flushing || !navigator.onLine) return 0;
   flushing = true;
   let sent = 0;
+  // Đọc lại hàng đợi trước mỗi lần ghi: trong lúc gửi, em có thể vừa nộp thêm bài khác
+  const update = (id: string, f: (x: Queued) => Queued | null) => writeQ(readQ().flatMap((x) => { if (x.id !== id) return [x]; const y = f(x); return y ? [y] : []; }));
   try {
-    let q = readQ();
-    while (q.length) {
-      try { await api(q[0].path, { as: 's', body: q[0].body }); }
-      catch (e) { if (e instanceof ApiError && e.status === 0) break; /* lỗi khác: bỏ bài hỏng */ }
-      q = q.slice(1); writeQ(q); sent++;
+    for (const x of readQ().filter((q) => !q.failed)) {
+      try { await sendQueued(x); update(x.id, () => null); sent++; }
+      catch (e: any) {
+        if (e instanceof ApiError && e.status === 0) break;
+        if (isTemporary(e) && x.tries < 40) update(x.id, (q) => ({ ...q, tries: q.tries + 1 }));
+        else update(x.id, (q) => ({ ...q, failed: e.message || 'Lỗi' }));
+      }
     }
   } finally { flushing = false; }
   return sent;
 }
 if (typeof window !== 'undefined') {
   window.addEventListener('online', () => { void flushQueue(); });
-  setInterval(() => { if (readQ().length) void flushQueue(); }, 15000);
+  setInterval(() => { if (queueSize()) void flushQueue(); }, 15000);
 }
 
 export const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36));

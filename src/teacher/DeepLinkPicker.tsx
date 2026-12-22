@@ -20,7 +20,7 @@ export function DeepLinkPicker({ ticket }: { ticket: string }) {
       {mine.map((s: any) => (
         <label key={s.id} className={`card pick ${sel.has(s.id) ? 'on' : ''}`}>
           <input type="checkbox" checked={sel.has(s.id)} onChange={() => { const n = new Set(sel); n.has(s.id) ? n.delete(s.id) : n.add(s.id); setSel(n); }} />
-          <div><b>{s.title}</b><div className="muted">{s.subject || ''} · {s.stations} góc · {s.class_name || 'chưa gắn lớp (sẽ gắn vào lớp này)'}</div></div>
+          <div><b>{s.title}</b><div className="muted">{s.subject || ''} · {s.stations} góc · {s.class_name ? `đang ở ${s.class_name} (giao cho lớp khác thì tự tạo bản sao)` : 'chưa gắn lớp (sẽ gắn vào lớp này)'}</div></div>
         </label>
       ))}
       <Btn kind="big" disabled={!sel.size} onClick={async () => {

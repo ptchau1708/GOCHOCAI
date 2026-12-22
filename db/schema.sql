@@ -32,6 +32,14 @@ create table if not exists classes (
   unique (lti_iss, lti_context_id)
 );
 
+-- Thầy/cô cùng dạy một lớp (tự thêm khi mở lớp đó từ OPEN-EDU với vai trò giáo viên)
+create table if not exists class_teachers (
+  class_id   uuid references classes on delete cascade,
+  teacher_id uuid references teachers on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (class_id, teacher_id)
+);
+
 -- ── Học sinh ─────────────────────────────────────────────────────
 create table if not exists students (
   id           uuid primary key default gen_random_uuid(),
@@ -233,6 +241,7 @@ create table if not exists lti_links (
   context_id   text,
   lineitem     text,
   lineitems    text,
+  opened_at     timestamptz,            -- em tự mở bài (trống = chỉ được gắn cột điểm theo lớp)
   xapi_endpoint text,
   updated_at   timestamptz not null default now(),
   primary key (student_id, session_id)

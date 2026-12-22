@@ -3,16 +3,19 @@ import { env } from '../env.js';
 import { Router } from '../router.js';
 import { bad, HttpError, notFound } from '../http.js';
 import { checkPassword, hashPassword, issueToken, requireSessionOwner, requireSessionTeacher, requireTeacher } from '../auth.js';
-import { GROUP_EMOJI, GROUP_NAMES, clientIp, isUuid, overLimit, rateLimit, effectiveRound, makeGroups, newJoinCodes, roundEndsAt, stationIndexFor } from '../domain.js';
+import { duplicateSession, syncRosterFromOpenEdu, GROUP_EMOJI, GROUP_NAMES, clientIp, isUuid, overLimit, rateLimit, effectiveRound, makeGroups, newJoinCodes, roundEndsAt, stationIndexFor } from '../domain.js';
 import { aiEnabled, botReply, generateQuiz, type BotContext } from '../ai.js';
 import { applyScores, afterScoreChange, xapiForSubmission } from '../scoring.js';
-import { buildDeepLinkResponse, flushOutbox, queueSessionScore } from '../lti/services.js';
+import { buildDeepLinkResponse, fillLinks, flushOutbox, queueSessionScore } from '../lti/services.js';
 import { registrations, toolKeys } from '../lti/config.js';
 
 const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 const int = (v: unknown, d: number, lo: number, hi: number) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const SKILL_RE = /^[\p{L}\p{N}._-]{1,40}$/u;
 const skillsOf = (v: unknown) => (Array.isArray(v) ? v : String(v ?? '').split(/[,\s]+/)).map((s) => String(s).trim()).filter((s) => SKILL_RE.test(s)).slice(0, 10);
+
+// Điều kiện SQL trên bảng classes (bí danh c): thầy/cô là chủ lớp hoặc cùng dạy lớp
+const teaches = (tid: string) => sql()`(c.teacher_id = ${tid} or exists (select 1 from class_teachers ct where ct.class_id = c.id and ct.teacher_id = ${tid}))`;
 
 export function teacherRoutes(r: Router) {
   // ── Tài khoản ───────────────────────────────────────────────
@@ -54,7 +57,7 @@ export function teacherRoutes(r: Router) {
     if (!me) throw new HttpError(401, 'Tài khoản không còn.');
     const classes = await db`
       select c.id, c.name, c.grade, c.lti_iss is not null as from_lti, count(s.id)::int students
-      from classes c left join students s on s.class_id = c.id where c.teacher_id = ${tid} group by c.id order by c.created_at desc`;
+      from classes c left join students s on s.class_id = c.id where ${teaches(tid)} group by c.id order by c.created_at desc`;
     const sessions = await db`
       select s.id, s.title, s.subject, s.status, s.join_code, s.device_mode, s.created_at, s.class_id, c.name class_name,
              (s.teacher_id <> ${tid}) as shared,
@@ -75,7 +78,7 @@ export function teacherRoutes(r: Router) {
   });
 
   async function ownClass(tid: string, classId: string) {
-    const [c] = await sql()`select * from classes where id = ${classId} and teacher_id = ${tid}`;
+    const [c] = await sql()`select c.* from classes c where c.id = ${classId} and ${teaches(tid)}`;
     if (!c) throw notFound('Không tìm thấy lớp.');
     return c;
   }
@@ -117,16 +120,25 @@ export function teacherRoutes(r: Router) {
   r.patch('/api/teacher/students/:id', async ({ req, params, body }) => {
     const tid = await requireTeacher(req);
     const db = sql();
-    const [s] = await db`select s.id from students s join classes c on c.id = s.class_id where s.id = ${params.id} and c.teacher_id = ${tid}`;
+    const [s] = await db`select s.id from students s join classes c on c.id = s.class_id where s.id = ${params.id} and ${teaches(tid)}`;
     if (!s) throw notFound();
     const gender = ['male', 'female', 'other'].includes(body.gender) ? body.gender : null;
     await db`update students set display_name = coalesce(${str(body.display_name, 80) || null}, display_name), gender = coalesce(${gender}, gender) where id = ${s.id}`;
     return { ok: true };
   });
 
+  r.post('/api/teacher/classes/:id/sync', async ({ req, params }) => {
+    const tid = await requireTeacher(req);
+    const c = await ownClass(tid, params.id);
+    return syncRosterFromOpenEdu(c.id);
+  });
+
+  // Thông tin công khai cho trang đăng nhập
+  r.get('/api/config', () => ({ openeduLoginUrl: env.openeduLoginUrl || null, selfRegister: !!env.teacherInviteCode }));
+
   r.del('/api/teacher/students/:id', async ({ req, params }) => {
     const tid = await requireTeacher(req);
-    await sql()`delete from students s using classes c where c.id = s.class_id and s.id = ${params.id} and c.teacher_id = ${tid}`;
+    await sql()`delete from students s using classes c where c.id = s.class_id and s.id = ${params.id} and ${teaches(tid)}`;
     return { ok: true };
   });
 
@@ -227,21 +239,9 @@ export function teacherRoutes(r: Router) {
     const tid = await requireTeacher(req);
     await requireSessionTeacher(tid, params.id);
     const db = sql();
-    const codes = await newJoinCodes();
-    const [src] = await db`select * from sessions where id = ${params.id}`;
-    const [s] = await db`
-      insert into sessions (teacher_id, class_id, title, subject, grade_level, join_code, observer_code, device_mode, rotation_mode, rotation_minutes, grouping_mode, group_count)
-      values (${tid}, ${src.teacher_id === tid ? src.class_id : null}, ${src.title + ' (bản sao)'}, ${src.subject}, ${src.grade_level}, ${codes.join}, ${codes.observer},
-              ${src.device_mode}, ${src.rotation_mode}, ${src.rotation_minutes}, ${src.grouping_mode}, ${src.group_count}) returning id`;
-    const stations = await db`select * from stations where session_id = ${params.id} order by order_num`;
-    for (const st of stations) {
-      const [n] = await db`
-        insert into stations (session_id, name, emoji, description, order_num, bot_persona, bot_custom_prompt, bot_blocked_topics, bot_max_hints, knowledge_text)
-        values (${s.id}, ${st.name}, ${st.emoji}, ${st.description}, ${st.order_num}, ${st.bot_persona}, ${st.bot_custom_prompt}, ${st.bot_blocked_topics}, ${st.bot_max_hints}, ${st.knowledge_text}) returning id`;
-      await db`insert into tasks (station_id, title, type, content, points, scoring_mode, skills, order_num)
-               select ${n.id}, title, type, content, points, scoring_mode, skills, order_num from tasks where station_id = ${st.id}`;
-    }
-    return s;
+    const [src] = await db`select title, class_id from sessions where id = ${params.id}`;
+    const [mine] = src.class_id ? await db`select 1 from classes c where c.id = ${src.class_id} and ${teaches(tid)}` : [];
+    return { id: await duplicateSession(params.id, tid, mine ? src.class_id : null, src.title + ' (bản sao)') };
   });
 
   r.del('/api/teacher/sessions/:id', async ({ req, params }) => {
@@ -386,6 +386,7 @@ export function teacherRoutes(r: Router) {
     await requireSessionTeacher(tid, params.id);
     const db = sql();
     await db`update sessions set status = 'ended', ended_at = now() where id = ${params.id}`;
+    await fillLinks(params.id);
     const ids = (await db`select student_id from lti_links where session_id = ${params.id}`).map((x) => x.student_id);
     await queueSessionScore(params.id, ids);
     const flush = await flushOutbox({ sessionId: params.id, budgetMs: 8000 });
@@ -448,6 +449,7 @@ export function teacherRoutes(r: Router) {
     const [sb] = await db`select sb.*, t.points, t.scoring_mode, t.title, t.content, t.skills, t.type from submissions sb join tasks t on t.id = sb.task_id where sb.id = ${params.id}`;
     if (!sb) throw notFound();
     await requireSessionTeacher(tid, sb.session_id);
+    if (body.score === null || body.score === undefined || body.score === '') throw bad('Thầy/cô nhập điểm trước khi chấm nhé.');
     const score = Math.max(0, Math.min(Number(sb.max_score), Number(body.score)));
     if (!Number.isFinite(score)) throw bad('Điểm chưa đúng.');
     await db`update submissions set score = ${score}, status = 'graded', feedback = ${str(body.feedback, 800) || null} where id = ${sb.id}`;
@@ -483,6 +485,7 @@ export function teacherRoutes(r: Router) {
   r.post('/api/teacher/sessions/:id/lti/flush', async ({ req, params }) => {
     const tid = await requireTeacher(req);
     await requireSessionTeacher(tid, params.id);
+    await fillLinks(params.id);
     const ids = (await sql()`select student_id from lti_links where session_id = ${params.id}`).map((x) => x.student_id);
     await queueSessionScore(params.id, ids);
     return flushOutbox({ sessionId: params.id, budgetMs: 8000 });
@@ -612,9 +615,10 @@ export async function reportFor(sessionId: string) {
     from students st where st.class_id = ${s.class_id} order by st.display_name` : [];
   const entries = await db`select task_id, student_id, score, max_score, source from score_entries where session_id = ${sessionId}`;
   const chats = await db`select student_id, count(*)::int n from chat_messages c join stations st on st.id = c.station_id where st.session_id = ${sessionId} and c.role = 'student' group by student_id`;
+  const [{ pending }] = await db`select count(*)::int pending from submissions where session_id = ${sessionId} and status = 'pending'`;
   const max = tasks.reduce((a, t) => a + t.points, 0);
   return {
-    session: s, tasks, max,
+    session: s, tasks, max, pending_grading: pending,
     students: students.map((st) => {
       const mine = entries.filter((e) => e.student_id === st.id);
       const by = (src: string) => mine.filter((e) => e.source === src).reduce((a, e) => a + Number(e.score || 0), 0);

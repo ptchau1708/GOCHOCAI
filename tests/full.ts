@@ -20,6 +20,8 @@ process.env.LTI_CONFIG = JSON.stringify({
 });
 process.env.TEACHER_INVITE_CODE = 'MOI';
 delete process.env.GEMINI_API_KEY;
+process.env.OPENEDU_ISSUER = PLATFORM;
+process.env.OPENEDU_LOGIN_URL = 'https://openedu-hocopenlms.vercel.app/ung-dung/gochoc-ai';
 
 const { handle } = await import('../server/handler.js');
 const { sql } = await import('../server/db.js');
@@ -391,10 +393,10 @@ try {
     assert.ok(!raw.includes('"answer"') && !raw.includes('"rubric"') && !raw.includes('"sample"'));
   });
   await t('Cá nhân: bạn 1 đúng 1/2 (5đ), bạn 2 đúng 2/2 (10đ); làm lại kém hơn không bị trừ', async () => {
-    await api('/api/me/switch', { t: GT, body: { student_id: plain[0].id } });
+    GT = (await api('/api/me/switch', { t: GT, body: { student_id: plain[0].id } })).token;
     let r = await api('/api/me/submit', { t: GT, body: { task_id: TK.quiz.id, answer: { choices: [1, 1] }, client_id: 'q1' } }); assert.equal(r.score, 5, JSON.stringify(r));
     r = await api('/api/me/submit', { t: GT, body: { task_id: TK.quiz.id, answer: { choices: [0, 1] }, client_id: 'q2' } }); assert.equal(r.score, 0);
-    await api('/api/me/switch', { t: GT, body: { student_id: plain[1].id } });
+    GT = (await api('/api/me/switch', { t: GT, body: { student_id: plain[1].id } })).token;
     r = await api('/api/me/submit', { t: GT, body: { task_id: TK.quiz.id, answer: { choices: [1, 0] }, client_id: 'q3' } }); assert.equal(r.score, 10);
     const rep = await api(`/api/teacher/sessions/${sesId}/report`, { t: T });
     assert.equal(rep.students.find((s: any) => s.id === plain[0].id).scores[TK.quiz.id].score, 5);
@@ -411,9 +413,9 @@ try {
     for (const m of g1.members) assert.equal(rep.students.find((s: any) => s.id === m.id).scores[TK.prac.id].score, 4);
   });
   await t('NT gắn tên: thành viên thường nộp → 403; thư kí nộp được; gắn bạn nhóm khác bị bỏ qua', async () => {
-    await api('/api/me/switch', { t: GT, body: { student_id: plain[0].id } });
+    GT = (await api('/api/me/switch', { t: GT, body: { student_id: plain[0].id } })).token;
     assert.equal((await api('/api/me/submit', { t: GT, body: { task_id: TK.sa.id, answer: { text: 'Bài' }, tagged_ids: [plain[0].id] } })).status, 403);
-    await api('/api/me/switch', { t: GT, body: { student_id: secretary.id } });
+    GT = (await api('/api/me/switch', { t: GT, body: { student_id: secretary.id } })).token;
     const r = await api('/api/me/submit', { t: GT, body: { task_id: TK.sa.id, answer: { text: 'Mẹ em hiền.' }, tagged_ids: [leader.id, secretary.id, live0.groups[1].members[0].id] } });
     assert.equal(r.status, 'pending');
     const subs = await api(`/api/teacher/sessions/${sesId}/submissions?status=pending`, { t: T });
@@ -494,7 +496,7 @@ try {
   // ═══════════════════ 7. Bot, tin nhắn, giới hạn ═══════════════════
   G('7. Bot, tin nhắn, giới hạn');
   await t('Bot (không có khóa AI) trả lời gợi ý; quá 8 tin/phút → 429', async () => {
-    await api('/api/me/switch', { t: GT, body: { student_id: leader.id } });
+    GT = (await api('/api/me/switch', { t: GT, body: { student_id: leader.id } })).token;
     const s = await api('/api/me/state', { t: GT });
     const first = await api('/api/me/chat', { t: GT, body: { station_id: s.station.id, message: 'chào bot' } });
     assert.equal(first.ai, false); assert.ok(first.text.length > 5);
@@ -643,6 +645,181 @@ try {
     assert.equal(rep.students.filter((x: any) => x.total === 10).length, 35);
     assert.equal(rep.max, 40);
   });
+
+  // ═══════════════════ 11. Dùng chung tài khoản OPEN-EDU ═══════════════════
+  G('11. Dùng chung tài khoản OPEN-EDU');
+  await t('Trang đăng nhập có nút "Đăng nhập bằng OPEN-EDU", tắt tự tạo tài khoản khi không có mã mời', async () => {
+    const c = await api('/api/config'); assert.equal(c.openeduLoginUrl, 'https://openedu-hocopenlms.vercel.app/ung-dung/gochoc-ai'); assert.equal(c.selfRegister, true);
+    process.env.TEACHER_INVITE_CODE = '';
+    assert.equal((await api('/api/config')).selfRegister, false);
+    assert.equal((await api('/api/auth/register', { body: { email: 'q@q.vn', password: 'matkhau123', full_name: 'Q', invite_code: '' } })).status, 403);
+    process.env.TEACHER_INVITE_CODE = 'MOI';
+  });
+  if (process.env.TEST_ADMIN_URL) {
+    const postgres = (await import('postgres')).default;
+    const admin = postgres(process.env.TEST_ADMIN_URL, { prepare: false, max: 1 });
+    const oeClass = 'oe-' + randomUUID().slice(0, 8);
+    const ids = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await admin`insert into v2.profiles (id, role, name, class_id) values
+      (${ids[0]}, 'student', 'Hà An', ${oeClass}), (${ids[1]}, 'student', 'Lý Bảo', ${oeClass}), (${ids[2]}, 'student', 'Mai Chi', ${oeClass}),
+      (${ids[3]}, 'student', 'Đỗ Duy', 'lop-khac'), (${ids[4]}, 'teacher', 'Cô Tư', ${oeClass})`;
+    const extra = randomUUID();
+    await admin`insert into v2.profiles (id, role, name, class_id) values (${extra}, 'student', 'Vũ Giang', null)`;
+    await admin`insert into v2.class_members (class_id, user_id, role) values (${oeClass}, ${extra}, 'student')`;
+    let cls = '', tok = '';
+    await t('GV mở GócHọc từ lớp OPEN-EDU → lớp có sẵn đủ 4 HS (đúng lớp, không lấy GV, không lấy lớp khác)', async () => {
+      const r = await launch(ids[4], { name: 'Cô Tư', [C + 'message_type']: 'LtiResourceLinkRequest', [C + 'roles']: [ROLE + 'Instructor'], [C + 'context']: { id: oeClass, title: 'Lớp 5A9' } });
+      tok = tokenOf(r.loc); cls = /\/lop\/([^/]+)/.exec(r.loc)![1];
+      const c = await api(`/api/teacher/classes/${cls}`, { t: tok });
+      assert.deepEqual(c.students.map((x: any) => x.display_name).sort(), ['Hà An', 'Lý Bảo', 'Mai Chi', 'Vũ Giang']);
+      assert.ok(c.students.every((x: any) => x.from_lti));
+    });
+    await t('HS mở GócHọc bằng tài khoản OPEN-EDU → khớp đúng bạn đã có, không tạo trùng', async () => {
+      const s = await api('/api/teacher/sessions', { t: tok, body: { title: 'Phiên OE', class_id: cls } });
+      await api(`/api/teacher/sessions/${s.id}/open`, { t: tok, body: {} });
+      const r = await launch(ids[0], { name: 'Hà An', [C + 'message_type']: 'LtiResourceLinkRequest', [C + 'roles']: [ROLE + 'Learner'], [C + 'context']: { id: oeClass } });
+      assert.equal(r.status, 302);
+      const c = await api(`/api/teacher/classes/${cls}`, { t: tok }); assert.equal(c.students.length, 4);
+    });
+    await t('Nhóm dùng chung máy: chia nhóm ngay từ danh sách OPEN-EDU (không cần từng em mở app trước)', async () => {
+      const me = await api('/api/teacher/me', { t: tok });
+      const s = me.sessions.find((x: any) => x.title === 'Phiên OE');
+      const g = await api(`/api/teacher/sessions/${s.id}/groups`, { t: tok, body: { mode: 'random', count: 2 } });
+      assert.equal(g.groups, 2);
+      const j = await api('/api/join', { body: { code: s.join_code } });
+      assert.equal(j.groups.reduce((a: number, x: any) => a + x.members.length, 0), 4);
+    });
+    await t('OPEN-EDU thêm HS mới / đổi tên → bấm "Lấy lại danh sách" cập nhật', async () => {
+      const nid = randomUUID();
+      await admin`insert into v2.profiles (id, role, name, class_id) values (${nid}, 'student', 'Phan Em', ${oeClass})`;
+      await admin`update v2.profiles set name = 'Lý Gia Bảo' where id = ${ids[1]}`;
+      const r = await api(`/api/teacher/classes/${cls}/sync`, { t: tok, body: {} });
+      assert.equal(r.synced, true); assert.equal(r.total, 5); assert.equal(r.added, 1);
+      const c = await api(`/api/teacher/classes/${cls}`, { t: tok });
+      assert.ok(c.students.some((x: any) => x.display_name === 'Lý Gia Bảo'));
+    });
+    await t('Lớp tự tạo (không từ OPEN-EDU) → không đồng bộ, báo rõ lí do', async () => {
+      const c = await api('/api/teacher/classes', { t: tok, body: { name: 'Lớp tay' } });
+      const r = await api(`/api/teacher/classes/${c.id}/sync`, { t: tok, body: {} });
+      assert.equal(r.synced, false);
+    });
+    await t('Tài khoản GócHọc vẫn KHÔNG đọc được bảng OPEN-EDU', async () => {
+      await assert.rejects(db`select * from v2.profiles limit 1`);
+    });
+    await admin.end();
+  }
+
+  // ═══════════════════ 12. Hồi quy: sai điểm, mất bài, nhiều lớp, nhiều GV ═══════════════════
+  G('12. Hồi quy: sai điểm, nhiều lớp, nhiều thầy/cô');
+  {
+    const L1 = { id: 'hq-' + randomUUID().slice(0, 8), title: 'Lớp HQ1' }, L2 = { id: 'hq-' + randomUUID().slice(0, 8), title: 'Lớp HQ2' };
+    const quizA = (mode: string) => ({ title: 'Đáp án A', type: 'quiz', points: 10, scoring_mode: mode, content: { questions: [{ q: 'c1', options: ['a', 'b'], answer: 0 }, { q: 'c2', options: ['a', 'b'], answer: 0 }] } });
+    const essay = { title: 'Viết', type: 'short_answer', points: 10, scoring_mode: 'individual', content: { prompt: 'p' } };
+    const make = async (tk: string, cls: string | null, mode: string, tasks: any[]) => {
+      const s = await api('/api/teacher/sessions', { t: tk, body: { title: 'HQ', class_id: cls } });
+      const r = await api(`/api/teacher/sessions/${s.id}`, { t: tk, method: 'PUT', body: { title: 'HQ', class_id: cls, device_mode: mode, stations: [{ name: 'g1', tasks }, { name: 'g2', tasks }] } });
+      assert.equal(r.status, 200, r.error); await api(`/api/teacher/sessions/${s.id}/open`, { t: tk, body: {} });
+      return s.id as string;
+    };
+    const kid = (sub: string, name: string, phien: string, c: any, li: string) => launch(sub, { name, [C + 'message_type']: 'LtiResourceLinkRequest', [C + 'roles']: [ROLE + 'Learner'], [C + 'context']: c, [C + 'custom']: { phien }, ...ags(li) });
+    const total = async (tk: string, ses: string, name: string) => (await api(`/api/teacher/sessions/${ses}/report`, { t: tk })).students.find((x: any) => x.display_name === name)?.total;
+    const HT = tokenOf((await launch('hq-gv1', { ...teacherClaims(L1), name: 'Cô Một' })).loc);
+    const cls = (await api('/api/teacher/me', { t: HT })).classes[0].id;
+    const ses = await make(HT, cls, 'shared', [quizA('individual'), quizA('group_equal'), essay]);
+    for (const [s, n] of [['hq-a', 'Em An'], ['hq-b', 'Em Bình'], ['hq-c', 'Em Chi']]) await kid(s, n, ses, L1, 'hq-li');
+    await api(`/api/teacher/sessions/${ses}/groups`, { t: HT, body: { count: 1, mode: 'random' } });
+    await api(`/api/teacher/sessions/${ses}/start`, { t: HT, body: {} });
+    const A = tokenOf((await kid('hq-a', 'Em An', ses, L1, 'hq-li')).loc);
+    const B = tokenOf((await kid('hq-b', 'Em Bình', ses, L1, 'hq-li')).loc);
+    const stA = await api('/api/me/state', { t: A }), stB = await api('/api/me/state', { t: B });
+    const [ti, tg, te] = stA.tasks, idOf = (n: string) => stA.group.members.find((m: any) => m.name === n).id;
+
+    await t('Câu bỏ trống không được điểm dù đáp án là A', async () => {
+      for (const c of [[null, null], ['', ''], []]) assert.equal((await api('/api/me/submit', { t: A, body: { task_id: ti.id, answer: { choices: c } } })).score, 0);
+      assert.equal((await api('/api/me/submit', { t: A, body: { task_id: ti.id, answer: { choices: [0, null] } } })).score, 5);
+    });
+    await t('Hai em cùng nhóm mở trên 2 máy: mỗi máy giữ đúng người, điểm không lẫn', async () => {
+      assert.equal(stA.group.active_student_id, idOf('Em An')); assert.equal(stB.group.active_student_id, idOf('Em Bình'));
+      await api('/api/me/submit', { t: A, body: { task_id: ti.id, answer: { choices: [0, 0] } } });
+      assert.equal(await total(HT, ses, 'Em An'), 10); assert.equal(await total(HT, ses, 'Em Bình'), 0);
+    });
+    await t('Bài lưu lúc mất mạng tính cho bạn đã làm, không tính cho bạn cầm máy sau', async () => {
+      const B2 = (await api('/api/me/switch', { t: B, body: { student_id: idOf('Em Chi') } })).token;
+      const r = await api('/api/me/submit', { t: B2, body: { task_id: ti.id, answer: { choices: [0, 1] }, student_id: idOf('Em Bình'), client_id: 'hq-off' } });
+      assert.equal(r.score, 5, r.error);
+      assert.equal(await total(HT, ses, 'Em Bình'), 5); assert.equal(await total(HT, ses, 'Em Chi'), 0);
+      assert.equal((await api('/api/me/submit', { t: B2, body: { task_id: ti.id, answer: { choices: [0, 0] }, student_id: randomUUID() } })).status, 400);
+    });
+    await t('Bạn chưa từng tự mở bài vẫn được gửi điểm nhóm về đúng cột; em vắng không bị gửi điểm 0', async () => {
+      const s = await make(HT, cls, 'shared', [quizA('group_equal')]);
+      await api(`/api/teacher/sessions/${s}/groups`, { t: HT, body: { count: 1, mode: 'random' } });
+      await api(`/api/teacher/sessions/${s}/start`, { t: HT, body: {} });
+      const X = tokenOf((await kid('hq-a', 'Em An', s, L1, 'hq-nhom')).loc);
+      P.scores.length = 0;
+      await api(`/api/teacher/sessions/${s}/lti/flush`, { t: HT, body: {} });
+      assert.equal(P.scores.length, 0, 'chưa ai làm bài mà đã gửi điểm');
+      const tk1 = (await api('/api/me/state', { t: X })).tasks[0].id;
+      assert.equal((await api('/api/me/submit', { t: X, body: { task_id: tk1, answer: { choices: [0, 0] } } })).score, 10);
+      await api(`/api/teacher/sessions/${s}/end`, { t: HT, body: {} });
+      for (const sub of ['hq-a', 'hq-b', 'hq-c']) { const l = P.scores.filter((q) => q.userId === sub).at(-1); assert.ok(l, 'thiếu điểm ' + sub); assert.equal(l.scoreGiven, 10); assert.match(l.url, /hq-nhom/); }
+    });
+    await t('Hết phiên không ai làm: em đã mở nhận 0, em vắng không bị gửi 0', async () => {
+      const s = await make(HT, cls, 'individual', [quizA('individual')]);
+      await kid('hq-a', 'Em An', s, L1, 'hq-vang');
+      await api(`/api/teacher/sessions/${s}/groups`, { t: HT, body: { count: 1, mode: 'random' } });
+      await api(`/api/teacher/sessions/${s}/start`, { t: HT, body: {} });
+      P.scores.length = 0; await api(`/api/teacher/sessions/${s}/end`, { t: HT, body: {} });
+      assert.deepEqual(P.scores.map((q) => [q.userId, q.scoreGiven]), [['hq-a', 0]]);
+    });
+    await t('Thầy/cô thứ hai của lớp mở từ OPEN-EDU: thấy lớp, tạo phiên được; phiên của người khác vẫn được bảo vệ', async () => {
+      const T2b = tokenOf((await launch('hq-gv2', { ...teacherClaims(L1), name: 'Thầy Hai' })).loc);
+      assert.equal((await api(`/api/teacher/classes/${cls}`, { t: T2b })).status, 200);
+      assert.equal((await api('/api/teacher/me', { t: T2b })).classes.length, 1);
+      assert.equal((await api('/api/teacher/sessions', { t: T2b, body: { title: 'Của thầy Hai', class_id: cls } })).status, 200);
+      assert.equal((await api(`/api/teacher/sessions/${ses}/live`, { t: T2b })).status, 403);
+      assert.equal((await api(`/api/teacher/sessions/${ses}`, { t: T2b, method: 'DELETE' })).status, 403);
+      const T3b = tokenOf((await launch('hq-gv3', { ...teacherClaims(L2), name: 'Cô Ba' })).loc);
+      assert.equal((await api(`/api/teacher/classes/${cls}`, { t: T3b })).status, 404);
+      const S = tokenOf((await kid('hq-a', 'Em An', ses, L1, 'hq-li')).loc);
+      assert.equal((await api(`/api/teacher/classes/${cls}`, { t: S })).status, 401);
+    });
+    await t('Giao một phiên cho 2 lớp: lớp đầu vẫn mở đúng bài, lớp sau nhận bản sao', async () => {
+      const src = await make(HT, null, 'individual', [quizA('individual')]);
+      const pick = async (c: any) => {
+        const l = await launch('hq-gv1', { ...teacherClaims(c), name: 'Cô Một', [C + 'message_type']: 'LtiDeepLinkingRequest', 'https://purl.imsglobal.org/spec/lti-dl/claim/deep_linking_settings': { deep_link_return_url: `${PLATFORM}/dl`, accept_multiple: true } });
+        const m = /#\/lti\/([^/]+)\/chon-bai\/(.+)$/.exec(l.loc)!;
+        const go = () => api('/api/teacher/deeplink', { t: m[1], body: { ticket: m[2], session_ids: [src] } });
+        const rs = await Promise.all([go(), go()]);   // bấm đúp
+        assert.equal(rs.filter((x) => x.status === 200).length, 1);
+        const { payload } = await jwtVerify(rs.find((x) => x.status === 200)!.jwt, toolJwks);
+        return (payload['https://purl.imsglobal.org/spec/lti-dl/claim/content_items'] as any[])[0].custom.phien as string;
+      };
+      assert.equal(await pick(L1), src);
+      const n0 = (await db`select count(*)::int n from sessions`)[0].n;
+      const copy = await pick(L2); assert.notEqual(copy, src);
+      assert.equal((await db`select count(*)::int n from sessions`)[0].n, n0 + 1);
+      const r = await kid('hq-a', 'Em An', src, L1, 'hq-src'); assert.equal(r.status, 302, r.html);
+      const [lk] = await db`select session_id from lti_links where sub = 'hq-a' and lineitem like '%hq-src'`; assert.equal(lk.session_id, src);
+      const full = await api(`/api/teacher/sessions/${copy}`, { t: HT }); assert.equal(full.stations[0].tasks[0].content.questions[0].answer, 0);
+    });
+    await t('Bài trỏ tới phiên không thuộc lớp → báo rõ, không đưa sang phiên khác', async () => {
+      const r = await kid('hq-a', 'Em An', randomUUID(), L1, 'hq-la'); assert.doesNotMatch(r.loc, /#\/lti\//);
+      assert.equal((await db`select 1 from lti_links where lineitem like '%hq-la'`).length, 0);
+      assert.doesNotMatch((await kid('hq-a', 'Em An', 'khong-phai-uuid', L1, 'hq-la')).loc, /#\/lti\//);
+    });
+    await t('Hết phiên vẫn chấm được bài chờ, điểm mới gửi về OPEN-EDU; ô điểm trống bị từ chối', async () => {
+      assert.equal((await api('/api/me/submit', { t: A, body: { task_id: te.id, answer: { text: 'Bài viết' } } })).status, 'pending');
+      await api(`/api/teacher/sessions/${ses}/end`, { t: HT, body: {} });
+      assert.equal((await api(`/api/teacher/sessions/${ses}/live`, { t: HT })).pending_grading, 1);
+      assert.equal((await api(`/api/teacher/sessions/${ses}/report`, { t: HT })).pending_grading, 1);
+      const [sb] = (await api(`/api/teacher/sessions/${ses}/submissions?status=pending`, { t: HT })).submissions;
+      for (const score of ['', null, undefined]) assert.equal((await api(`/api/teacher/submissions/${sb.id}/grade`, { t: HT, body: { score } })).status, 400);
+      P.scores.length = 0;
+      assert.equal((await api(`/api/teacher/submissions/${sb.id}/grade`, { t: HT, body: { score: 7 } })).status, 200);
+      assert.equal((await api(`/api/teacher/sessions/${ses}/report`, { t: HT })).pending_grading, 0);
+      const l = P.scores.filter((q) => q.userId === 'hq-a').at(-1); assert.equal(l.scoreGiven, 17); assert.equal(l.gradingProgress, 'FullyGraded');
+    });
+  }
 } catch (e) {
   console.error('LỖI NGOÀI DỰ KIẾN', e);
   results.push({ group: 'khác', name: 'Lỗi ngoài dự kiến', ok: false, err: String(e) });
@@ -652,6 +829,7 @@ try {
   console.log(`\n══════ KẾT QUẢ: ${pass}/${results.length} tình huống đạt ══════`);
   for (const r of results.filter((x) => !x.ok)) console.log(`✘ [${r.group}] ${r.name}: ${r.err}`);
   const { writeFileSync } = await import('node:fs');
-  writeFileSync('/tmp/full-results.json', JSON.stringify(results, null, 1));
+  const { tmpdir } = await import('node:os');
+  writeFileSync(`${tmpdir()}/gochoc-full-results.json`, JSON.stringify(results, null, 1));
   process.exitCode = pass === results.length ? 0 : 1;
 }

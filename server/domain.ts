@@ -60,6 +60,25 @@ export async function newJoinCodes() {
   throw new Error('Không tạo được mã phiên, thử lại.');
 }
 
+// Nhân bản phiên (góc + nhiệm vụ, không kèm nhóm và bài nộp)
+export async function duplicateSession(srcId: string, teacherId: string, classId: string | null, title: string): Promise<string> {
+  const codes = await newJoinCodes();
+  return sql().begin(async (tx: any) => {
+    const [s] = await tx`
+      insert into sessions (teacher_id, class_id, title, subject, grade_level, join_code, observer_code, device_mode, rotation_mode, rotation_minutes, grouping_mode, group_count)
+      select ${teacherId}, ${classId}, ${title}, subject, grade_level, ${codes.join}, ${codes.observer}, device_mode, rotation_mode, rotation_minutes, grouping_mode, group_count
+      from sessions where id = ${srcId} returning id`;
+    for (const st of await tx`select * from stations where session_id = ${srcId} order by order_num`) {
+      const [n] = await tx`
+        insert into stations (session_id, name, emoji, description, order_num, bot_persona, bot_custom_prompt, bot_blocked_topics, bot_max_hints, knowledge_text)
+        values (${s.id}, ${st.name}, ${st.emoji}, ${st.description}, ${st.order_num}, ${st.bot_persona}, ${st.bot_custom_prompt}, ${st.bot_blocked_topics}, ${st.bot_max_hints}, ${st.knowledge_text}) returning id`;
+      await tx`insert into tasks (station_id, title, type, content, points, scoring_mode, skills, order_num)
+               select ${n.id}, title, type, content, points, scoring_mode, skills, order_num from tasks where station_id = ${st.id}`;
+    }
+    return s.id as string;
+  }) as Promise<string>;
+}
+
 // HS vào muộn: tự xếp vào nhóm ít người nhất (nếu thầy/cô đã chia nhóm)
 export async function ensureInGroup(sessionId: string, studentId: string): Promise<string | null> {
   const db = sql();
@@ -94,3 +113,29 @@ export function makeGroups<T extends { id: string; gender: string }>(students: T
 }
 
 export const vnNow = () => new Date().toISOString();
+
+// ── Lấy danh sách HS của lớp từ OPEN-EDU (cùng dự án Supabase) ──
+// Gọi hàm gochoc_oe.roster(mã lớp): chỉ trả mã người dùng + họ tên HS của đúng lớp đó.
+// Tài khoản gochoc_app không có quyền đọc bảng nào của OPEN-EDU; hàm không có thì bỏ qua (dùng CSDL riêng).
+export async function syncRosterFromOpenEdu(classId: string, opts: { iss?: string } = {}) {
+  const db = sql();
+  const [c] = await db`select id, lti_iss, lti_context_id from classes where id = ${classId}`;
+  const { env } = await import('./env.js');
+  if (!c?.lti_context_id || (c.lti_iss || '').replace(/\/+$/, '') !== env.openeduIssuer) return { synced: false, added: 0, updated: 0, reason: 'Lớp này không đến từ OPEN-EDU.' };
+  let rows: { user_id: string; name: string }[];
+  try {
+    rows = await db`select user_id::text, name from gochoc_oe.roster(${c.lti_context_id})` as any;
+  } catch (e: any) {
+    return { synced: false, added: 0, updated: 0, reason: 'Chưa bật lấy danh sách từ OPEN-EDU (thiếu hàm gochoc_oe.roster).' };
+  }
+  let added = 0, updated = 0;
+  for (const r of rows) {
+    const name = String(r.name || 'Học sinh').slice(0, 80);
+    const [x] = await db`
+      insert into students (class_id, display_name, lti_iss, lti_sub) values (${c.id}, ${name}, ${c.lti_iss}, ${r.user_id})
+      on conflict (class_id, lti_iss, lti_sub) do update set display_name = excluded.display_name
+      returning (xmax = 0) as inserted`;
+    if (x.inserted) added++; else updated++;
+  }
+  return { synced: true, added, updated, total: rows.length };
+}

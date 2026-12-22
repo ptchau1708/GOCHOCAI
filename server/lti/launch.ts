@@ -2,7 +2,8 @@ import { sql } from '../db.js';
 import { env } from '../env.js';
 import { issueToken, randomToken } from '../auth.js';
 import { HttpError } from '../http.js';
-import { ensureInGroup } from '../domain.js';
+import { ensureInGroup, isUuid, syncRosterFromOpenEdu } from '../domain.js';
+import { linkClass } from './services.js';
 import type { Registration } from './config.js';
 import { CLAIM } from './claims.js';
 
@@ -46,7 +47,11 @@ export async function processLaunch(p: Record<string, any>, reg: Registration): 
         on conflict (lti_iss, lti_context_id) do update set name = excluded.name
         returning id, teacher_id`;
       classId = c.id;
+      // Lớp có thể có nhiều thầy/cô: ai mở từ lớp này trên nền tảng với vai trò giáo viên đều dùng được lớp
+      await db`insert into class_teachers (class_id, teacher_id) values (${c.id}, ${t.id}) on conflict do nothing`;
     }
+    // Dùng chung tài khoản: lấy sẵn danh sách HS của lớp từ OPEN-EDU (không chặn việc mở app nếu lỗi)
+    if (classId) { try { await syncRosterFromOpenEdu(classId); } catch (e) { console.warn('Lấy danh sách lớp lỗi', e); } }
     const token = await issueToken({ k: 't', sub: t.id });
 
     if (mt === 'LtiDeepLinkingRequest') {
@@ -61,13 +66,15 @@ export async function processLaunch(p: Record<string, any>, reg: Registration): 
     }
 
     const phien = String(custom.phien || '');
-    if (phien) {
+    if (isUuid(phien)) {
       const [ses] = await db`select id, teacher_id, class_id from sessions where id = ${phien}`;
       if (ses && (ses.teacher_id === t.id || (classId && ses.class_id === classId))) {
         if (ses.teacher_id !== t.id) {
           // GV khác của cùng lớp mở bài → thành đồng GV
           await db`insert into session_collaborators (session_id, teacher_id) values (${ses.id}, ${t.id}) on conflict do nothing`;
         }
+        // Thầy/cô mở bài đã giao → biết cột điểm của bài, gửi được điểm cả cho em vào bằng mã 4 số
+        if (classId && ses.class_id === classId) await linkClass(ses.id, classId, reg, p, true);
         return `${env.appUrl}/#/lti/${token}/phien/${ses.id}`;
       }
     }
@@ -93,25 +100,23 @@ export async function processLaunch(p: Record<string, any>, reg: Registration): 
 
   // Phiên: bài được giao (custom.phien) hoặc phiên đang mở gần nhất của lớp
   let ses: any;
-  if (custom.phien) [ses] = await db`select id, device_mode, status from sessions where id = ${String(custom.phien)} and class_id = ${cls.id}`;
-  if (!ses) [ses] = await db`select id, device_mode, status from sessions where class_id = ${cls.id} and status in ('lobby','running') order by created_at desc limit 1`;
+  if (custom.phien) {
+    if (isUuid(custom.phien)) [ses] = await db`select id, device_mode, status from sessions where id = ${custom.phien} and class_id = ${cls.id}`;
+    // Không mở tạm phiên khác: điểm của phiên đó sẽ rơi vào cột điểm của bài này
+    if (!ses) return page('Bài này không còn mở cho lớp em. Em báo thầy/cô giao lại bài nhé.');
+  } else [ses] = await db`select id, device_mode, status from sessions where class_id = ${cls.id} and status in ('lobby','running') order by created_at desc limit 1`;
   if (!ses) return page('Lớp em chưa có phiên học nào đang mở. Em chờ thầy/cô bắt đầu rồi mở lại nhé.');
 
-  const ags = p[CLAIM.ags] || {};
-  const xapi = p[CLAIM.xapi] || {};
-  await db`
-    insert into lti_links (student_id, session_id, iss, client_id, sub, context_id, lineitem, lineitems, xapi_endpoint)
-    values (${stu.id}, ${ses.id}, ${reg.issuer}, ${reg.clientId}, ${sub}, ${String(ctx.id)}, ${ags.lineitem || null}, ${ags.lineitems || null}, ${xapi.endpoint || null})
-    on conflict (student_id, session_id) do update set lineitem = coalesce(excluded.lineitem, lti_links.lineitem),
-      lineitems = coalesce(excluded.lineitems, lti_links.lineitems), xapi_endpoint = coalesce(excluded.xapi_endpoint, lti_links.xapi_endpoint),
-      sub = excluded.sub, updated_at = now()`;
+  // Ghi cột điểm cho cả lớp, không chỉ em vừa mở: bạn cùng nhóm vào bằng mã 4 số cũng nhận được điểm
+  await linkClass(ses.id, cls.id, reg, p, !!custom.phien);
+  await db`update lti_links set opened_at = coalesce(opened_at, now()) where session_id = ${ses.id} and student_id = ${stu.id}`;
 
   if (ses.status === 'ended') return `${env.appUrl}/#/lti/${await issueToken({ k: 's', sub: stu.id, ses: ses.id })}/ket-qua`;
   const groupId = await ensureInGroup(ses.id, stu.id);
   if (ses.device_mode === 'shared' && groupId) {
     const [g] = await db`update groups set active_student_id = ${stu.id} where id = ${groupId} returning device_token_ver`;
     await db`insert into switch_log (group_id, student_id, device_id) values (${groupId}, ${stu.id}, 'lti')`;
-    return `${env.appUrl}/#/lti/${await issueToken({ k: 'g', grp: groupId, ses: ses.id, v: g.device_token_ver })}`;
+    return `${env.appUrl}/#/lti/${await issueToken({ k: 'g', grp: groupId, ses: ses.id, v: g.device_token_ver, act: stu.id })}`;
   }
   return `${env.appUrl}/#/lti/${await issueToken({ k: 's', sub: stu.id, ses: ses.id })}`;
 }

@@ -1,11 +1,14 @@
+import { useState } from 'react';
 import { api } from '../api';
 import { Btn, ErrorBox, Loading, SCORING_LABEL, downloadCsv, useLoad } from '../ui';
 import { TeacherShell } from './TeacherHome';
+import { Grading } from './LiveClass';
 
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString().replace('.', ',');
 
 export function Report({ id }: { id: string }) {
   const { data, error, reload } = useLoad(() => api(`/api/teacher/sessions/${id}/report`, { as: 't' }), [id]);
+  const [grading, setGrading] = useState(false);
   if (error) return <div className="page"><ErrorBox text={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
   const { session, tasks, students, max } = data;
@@ -20,6 +23,10 @@ export function Report({ id }: { id: string }) {
 
   return (
     <TeacherShell title={`Báo cáo — ${session.title}`} back="/gv" right={<Btn onClick={exportCsv}>⬇️ Xuất Excel (CSV)</Btn>}>
+      {data.pending_grading > 0 && (
+        <div className="card row between"><span>Còn <b>{data.pending_grading}</b> bài chờ chấm, chưa tính vào điểm dưới đây.</span><Btn onClick={() => setGrading(true)}>✍️ Chấm bài</Btn></div>
+      )}
+      {grading && <Grading id={id} onClose={() => { setGrading(false); void reload(); }} />}
       <section className="row wrap stats">
         <div className="card stat"><b>{students.length}</b><span>học sinh</span></div>
         <div className="card stat"><b>{fmt(avg)}/{max}</b><span>điểm trung bình</span></div>
@@ -42,7 +49,7 @@ export function Report({ id }: { id: string }) {
             ))}
           </tbody>
         </table>
-        <p className="muted">👤 điểm tự làm · 👥 điểm cả nhóm cùng nhận · 👑 điểm do nhóm trưởng gắn tên · 💬 số lần hỏi bot · 🔗 em mở từ OPEN-EDU. File CSV mở bằng Excel, chép cột sang mẫu VnEdu khi cần.</p>
+        <p className="muted">👤 điểm tự làm · 👥 điểm cả nhóm cùng nhận · 👑 điểm do nhóm trưởng gắn tên · 💬 số lần hỏi bot · 🔗 em có tài khoản nhận điểm ở OPEN-EDU. File CSV mở bằng Excel, chép cột sang mẫu VnEdu khi cần.</p>
       </section>
     </TeacherShell>
   );

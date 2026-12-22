@@ -207,7 +207,7 @@ try {
   const join = await api('/api/join', { body: { code: live.session.join_code } });
   assert.equal(join.session.device_mode, 'shared');
   const ent = await api('/api/join/enter', { body: { code: live.session.join_code, group_id: join.groups[0].id, student_id: others[0].id, device_id: 'may-1' } });
-  const G = ent.token;
+  let G = ent.token;
   let state = await api('/api/me/state', { token: G });
   assert.equal(state.station.index, 1); assert.equal(state.group.active_student_id, others[0].id);
   assert.equal(state.tasks[0].content.questions[0].answer, undefined, 'không lộ đáp án');
@@ -220,7 +220,7 @@ try {
   const dup = await api('/api/me/submit', { token: G, body: { task_id: quiz.id, answer: { choices: [1, 0] }, client_id: 'c1' } });
   assert.equal(dup.duplicate, true);
   // Quick Switch sang bạn thứ hai
-  await api('/api/me/switch', { token: G, body: { student_id: others[1].id, device_id: 'may-1' } });
+  G = (await api('/api/me/switch', { token: G, body: { student_id: others[1].id, device_id: 'may-1' } })).token;
   sub1 = await api('/api/me/submit', { token: G, body: { task_id: quiz.id, answer: { choices: [1, 0] }, client_id: 'c2' } });
   assert.equal(sub1.score, 10);
   state = await api('/api/me/state', { token: G });
@@ -242,7 +242,7 @@ try {
   const sa = state.tasks[0];
   const notLeader = await api('/api/me/submit', { token: G, body: { task_id: sa.id, answer: { text: 'Mẹ em là người em yêu nhất.' }, tagged_ids: [leader.id] } });
   assert.equal(notLeader.status, 403);
-  await api('/api/me/switch', { token: G, body: { student_id: leader.id } });
+  G = (await api('/api/me/switch', { token: G, body: { student_id: leader.id } })).token;
   const s3 = await api('/api/me/submit', { token: G, body: { task_id: sa.id, answer: { text: 'Trong gia đình, người em yêu nhất là mẹ.' }, tagged_ids: [leader.id, others[0].id] } });
   assert.equal(s3.status, 'pending');
   step('NT gắn tag: bạn thường không nộp được, NT nộp cho 2 bạn → chờ GV chấm');

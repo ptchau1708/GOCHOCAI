@@ -1,8 +1,9 @@
 import { getToken } from './api';
-import { go } from './ui';
+import { OpenEduButton, go, useAppConfig } from './ui';
 
 export function Home() {
   const hasStudent = !!getToken('s');
+  const cfg = useAppConfig();
   return (
     <div className="home">
       <div className="hero">
@@ -10,9 +11,15 @@ export function Home() {
         <h1>GócHọc AI</h1>
         <p className="lead">Học theo góc cùng bạn bè và trợ giảng AI</p>
       </div>
+      {cfg?.openeduLoginUrl && (
+        <div className="card narrow openedu-card">
+          <OpenEduButton url={cfg.openeduLoginUrl} />
+          <p className="muted center">Thầy/cô và các em dùng <b>tài khoản OPEN-EDU</b> — không cần tạo tài khoản mới.</p>
+        </div>
+      )}
       <div className="home-actions">
         <button className="tile student" onClick={() => go('/vao')}>
-          <span className="tile-icon">🎒</span><b>Em là học sinh</b><small>Nhập mã phiên 4 số</small>
+          <span className="tile-icon">🎒</span><b>Nhóm dùng chung máy</b><small>Nhập mã phiên 4 số</small>
         </button>
         {hasStudent && (
           <button className="tile resume" onClick={() => go('/hs')}>
@@ -26,7 +33,7 @@ export function Home() {
           <span className="tile-icon">👀</span><b>GV dự giờ</b><small>Mã dự giờ 6 số</small>
         </button>
       </div>
-      <p className="foot">Mở từ OPEN-EDU thì không cần nhập mã — app tự biết em là ai.</p>
+      <p className="foot">Mở GócHọc từ OPEN-EDU (hoặc bấm Đăng nhập bằng OPEN-EDU) thì app tự biết em là ai, học lớp nào.</p>
     </div>
   );
 }

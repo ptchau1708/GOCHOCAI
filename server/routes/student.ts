@@ -9,7 +9,7 @@ import { botContextFor, liveView } from './teacher.js';
 
 const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 
-// Ai đang thao tác: HS máy riêng, hoặc máy chung của nhóm (+ bạn đang được chọn ở Quick Switch)
+// Ai đang thao tác: HS máy riêng, hoặc máy chung của nhóm (+ bạn đang được chọn ở Quick Switch trên chính máy đó)
 async function actor(req: any) {
   const p = await readPrincipal(req);
   if (!p || (p.k !== 's' && p.k !== 'g')) throw new HttpError(401, 'Em vào lại lớp bằng mã phiên nhé.');
@@ -21,7 +21,6 @@ async function actor(req: any) {
   if (p.k === 'g') {
     [group] = await db`select * from groups where id = ${p.grp} and session_id = ${s.id}`;
     if (!group || group.device_token_ver !== p.v) throw new HttpError(401, 'Thầy/cô đã đặt lại máy của nhóm. Em vào lại bằng mã phiên nhé.');
-    studentId = group.active_student_id;
   } else {
     studentId = p.sub;
     [group] = await db`select g.* from groups g join group_members gm on gm.group_id = g.id where g.session_id = ${s.id} and gm.student_id = ${p.sub}`;
@@ -29,6 +28,9 @@ async function actor(req: any) {
   const members = group ? await db`
     select st.id, st.display_name, st.total_xp, gm.role from group_members gm join students st on st.id = gm.student_id
     where gm.group_id = ${group.id} order by st.display_name` : [];
+  if (p.k === 'g') {
+    studentId = members.some((m: any) => m.id === p.act) ? p.act! : null;
+  }
   if (p.k === 's') {
     const [me] = await db`select id, display_name, total_xp from students where id = ${p.sub}`;
     if (!me) throw new HttpError(401, 'Tài khoản HS không còn.');
@@ -79,7 +81,7 @@ export function studentRoutes(r: Router) {
         await db`update groups set active_student_id = ${first} where id = ${g.id}`;
         await db`insert into switch_log (group_id, student_id, device_id) values (${g.id}, ${first}, ${str(body.device_id, 64)})`;
       }
-      return { token: await issueToken({ k: 'g', grp: g.id, ses: s.id, v: g.device_token_ver }, 6) };
+      return { token: await issueToken({ k: 'g', grp: g.id, ses: s.id, v: g.device_token_ver, ...(first ? { act: first } : {}) }, 6) };
     }
     const [m] = await db`
       select gm.student_id from group_members gm join groups g on g.id = gm.group_id
@@ -121,7 +123,7 @@ export function studentRoutes(r: Router) {
       kind: a.p.k,
       me: me ? { id: me.id, name: me.display_name, xp: me.total_xp, role: myRole } : null,
       group: a.group ? {
-        id: a.group.id, name: a.group.name, emoji: a.group.emoji, active_student_id: a.group.active_student_id, help: !!a.group.help_requested_at,
+        id: a.group.id, name: a.group.name, emoji: a.group.emoji, active_student_id: a.studentId, help: !!a.group.help_requested_at,
         has_leader: a.members.some((m: any) => m.role !== 'member'),
         members: a.members.map((m: any) => ({ id: m.id, name: m.display_name, role: m.role, xp: m.total_xp })),
       } : null,
@@ -145,7 +147,8 @@ export function studentRoutes(r: Router) {
     const db = sql();
     await db`update groups set active_student_id = ${sid} where id = ${a.group.id}`;
     await db`insert into switch_log (group_id, student_id, device_id) values (${a.group.id}, ${sid}, ${str(body.device_id, 64)})`;
-    return { ok: true };
+    // Mã mới gắn với bạn vừa chọn; máy khác của nhóm không bị đổi theo
+    return { ok: true, token: await issueToken({ k: 'g', grp: a.group.id, ses: a.session.id, v: a.group.device_token_ver, act: sid }, 6) };
   });
 
   // ── Nộp bài theo 3 cách chấm ───────────────────────────────
@@ -167,8 +170,13 @@ export function studentRoutes(r: Router) {
       where t.id = ${body.task_id} and st.session_id = ${a.session.id}`;
     if (!task) throw notFound('Không tìm thấy nhiệm vụ.');
     if (!a.group) throw bad('Em chưa có nhóm. Em chờ thầy/cô xếp nhóm nhé.');
-    const actorId = a.studentId;
     const memberIds: string[] = a.members.map((m: any) => m.id);
+    // Máy chung: bài ghi rõ ai làm lúc bấm Nộp, để bài gửi lại sau khi mất mạng không tính cho bạn cầm máy sau đó
+    let actorId = a.studentId;
+    if (a.p.k === 'g' && body.student_id) {
+      actorId = String(body.student_id);
+      if (!memberIds.includes(actorId)) throw bad('Bạn làm bài này không còn ở trong nhóm. Em báo thầy/cô nhé.');
+    }
 
     let submittedFor: string[];
     if (task.scoring_mode === 'individual') {
@@ -189,7 +197,7 @@ export function studentRoutes(r: Router) {
     let score: number | null = null, status: 'graded' | 'pending' = 'graded', result: any = {}, aiSuggestion: any = null, feedback: string | null = null;
     let answer: any;
     if (task.type === 'quiz') {
-      answer = { choices: (Array.isArray(body.answer?.choices) ? body.answer.choices : []).slice(0, 15).map((x: unknown) => (x === null ? null : Number(x))) };
+      answer = { choices: (Array.isArray(body.answer?.choices) ? body.answer.choices : []).slice(0, 15).map((x: unknown) => (x === null || x === '' ? null : Number(x))) };
       const g = gradeQuiz(task.content, answer.choices, points);
       score = g.score; result = g;
     } else if (task.type === 'practice') {
