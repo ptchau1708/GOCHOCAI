@@ -271,6 +271,7 @@ try {
     assert.equal((await api(`/api/teacher/sessions/${sesId}`, { t: T2 })).status, 403);
     assert.equal((await api(`/api/teacher/sessions/${sesId}/live`, { t: T2 })).status, 403);
     assert.equal((await api(`/api/teacher/sessions/${sesId}/report`, { t: T2 })).status, 403);
+    assert.equal((await api(`/api/teacher/sessions/${sesId}/report/details`, { t: T2 })).status, 403);
     assert.equal((await api(`/api/teacher/sessions/${sesId}`, { t: T2, method: 'DELETE' })).status, 403);
     assert.equal((await api(`/api/teacher/classes/${classId}`, { t: T2 })).status, 404);
     assert.equal((await api(`/api/teacher/classes/${classId}/students`, { t: T2, body: { text: 'Kẻ lạ' } })).status, 404);

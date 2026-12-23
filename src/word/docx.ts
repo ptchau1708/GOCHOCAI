@@ -26,7 +26,7 @@ async function giaiNen(data: Uint8Array): Promise<Uint8Array> {
   return out;
 }
 
-async function moZip(buf: ArrayBuffer): Promise<(name: string) => Promise<string | null>> {
+export async function moZip(buf: ArrayBuffer): Promise<(name: string) => Promise<string | null>> {
   const b = new Uint8Array(buf), v = new DataView(buf);
   if (b.length < 22) throw new Error('Tệp trống hoặc bị hỏng.');
   if (v.getUint32(0) === 0xd0cf11e0) throw new Error('Đây là tệp Word đời cũ (.doc) hoặc tệp có mật khẩu. Thầy/cô mở bằng Word, bỏ mật khẩu nếu có, chọn Lưu thành (Save As) → Word Document (.docx) rồi tải lên lại nhé.');

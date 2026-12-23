@@ -118,14 +118,11 @@ export async function compressImage(file: File, maxSide = 1000, quality = 0.7): 
   } finally { URL.revokeObjectURL(url); }
 }
 
-export function downloadCsv(name: string, rows: (string | number)[][]) {
-  // Ô bắt đầu bằng = + - @ bị Excel hiểu là công thức → thêm ' phía trước (trừ số âm thật)
-  const cell = (v: unknown) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+([.,]\d+)?$/.test(s)) s = "'" + s; return `"${s.replace(/"/g, '""')}"`; };
-  const csv = '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n');
+export function downloadFile(name: string, blob: Blob) {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+  a.href = URL.createObjectURL(blob);
   a.download = name; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
 }
 
 // ── Đăng nhập bằng tài khoản OPEN-EDU ─────────────────────────

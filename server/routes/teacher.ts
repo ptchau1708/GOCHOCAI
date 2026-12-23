@@ -469,6 +469,23 @@ export function teacherRoutes(r: Router) {
     return reportFor(params.id);
   });
 
+  // Thêm đề và bài làm để xuất Excel. Ảnh HS nộp không gửi kèm (nặng), chỉ xem trong app.
+  r.get('/api/teacher/sessions/:id/report/details', async ({ req, params }) => {
+    const tid = await requireTeacher(req);
+    await requireSessionTeacher(tid, params.id);
+    const db = sql();
+    const [rep, submissions, contents, [c]] = await Promise.all([
+      reportFor(params.id),
+      db`select id, task_id, submitted_for, answer - 'image' as answer, score, max_score, status, feedback, created_at from submissions where session_id = ${params.id} order by created_at, id`,
+      db`select t.id, t.content from tasks t join stations st on st.id = t.station_id where st.session_id = ${params.id}`,
+      db`select c.name from sessions s join classes c on c.id = s.class_id where s.id = ${params.id}`,
+    ]);
+    return {
+      ...rep, session: { ...rep.session, class_name: c?.name || null }, submissions,
+      tasks: rep.tasks.map((t: any) => ({ ...t, content: contents.find((x) => x.id === t.id)?.content || {} })),
+    };
+  });
+
   r.get('/api/teacher/sessions/:id/chats', async ({ req, params, query }) => {
     const tid = await requireTeacher(req);
     await requireSessionTeacher(tid, params.id);
@@ -613,7 +630,7 @@ export async function reportFor(sessionId: string) {
            (select gm.role from group_members gm join groups g on g.id = gm.group_id where g.session_id = ${sessionId} and gm.student_id = st.id limit 1) role,
            exists (select 1 from lti_links l where l.student_id = st.id and l.session_id = ${sessionId}) lti
     from students st where st.class_id = ${s.class_id} order by st.display_name` : [];
-  const entries = await db`select task_id, student_id, score, max_score, source from score_entries where session_id = ${sessionId}`;
+  const entries = await db`select task_id, student_id, submission_id, score, max_score, source from score_entries where session_id = ${sessionId}`;
   const chats = await db`select student_id, count(*)::int n from chat_messages c join stations st on st.id = c.station_id where st.session_id = ${sessionId} and c.role = 'student' group by student_id`;
   const [{ pending }] = await db`select count(*)::int pending from submissions where session_id = ${sessionId} and status = 'pending'`;
   const max = tasks.reduce((a, t) => a + t.points, 0);
@@ -624,7 +641,7 @@ export async function reportFor(sessionId: string) {
       const by = (src: string) => mine.filter((e) => e.source === src).reduce((a, e) => a + Number(e.score || 0), 0);
       return {
         ...st,
-        scores: Object.fromEntries(mine.map((e) => [e.task_id, { score: Number(e.score), source: e.source }])),
+        scores: Object.fromEntries(mine.map((e) => [e.task_id, { score: Number(e.score), source: e.source, submission_id: e.submission_id }])),
         total: mine.reduce((a, e) => a + Number(e.score || 0), 0),
         individual: by('individual'), group_equal: by('group_equal'), tagged: by('group_leader_tag'),
         chats: chats.find((c) => c.student_id === st.id)?.n || 0,

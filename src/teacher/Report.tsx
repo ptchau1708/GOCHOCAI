@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Btn, ErrorBox, Loading, SCORING_LABEL, downloadCsv, useLoad } from '../ui';
+import { Btn, ErrorBox, Loading, SCORING_LABEL, downloadFile, useLoad } from '../ui';
+import { taoXlsx } from '../excel/xlsx';
+import { trangKetQua } from '../excel/ketQua';
 import { TeacherShell } from './TeacherHome';
 import { Grading } from './LiveClass';
 
@@ -14,15 +16,14 @@ export function Report({ id }: { id: string }) {
   const { session, tasks, students, max } = data;
   const avg = students.length ? students.reduce((a: number, s: any) => a + s.total, 0) / students.length : 0;
 
-  function exportCsv() {
-    const head = ['STT', 'Họ tên', 'Nhóm', 'Vai trò', ...tasks.map((t: any) => `${t.station_name} - ${t.title} (/${t.points})`), `Tổng (/${max})`, 'Thang 10', 'Điểm cá nhân', 'Điểm cả nhóm', 'Điểm được gắn tên', 'Số lần hỏi bot'];
-    const rows = students.map((s: any, i: number) => [i + 1, s.display_name, s.group_name || '', s.role === 'leader' ? 'Nhóm trưởng' : s.role === 'secretary' ? 'Thư kí' : '',
-      ...tasks.map((t: any) => (s.scores[t.id] ? fmt(s.scores[t.id].score) : '')), fmt(s.total), max ? fmt((10 * s.total) / max) : '', fmt(s.individual), fmt(s.group_equal), fmt(s.tagged), s.chats]);
-    downloadCsv(`GocHoc_${session.title.replace(/[^\p{L}\p{N}]+/gu, '_')}.csv`, [head, ...rows]);
+  async function taiExcel() {
+    const d = await api(`/api/teacher/sessions/${id}/report/details`, { as: 't' });
+    const tep = await taoXlsx(trangKetQua(d));
+    downloadFile(`GocHoc_${d.session.title.replace(/[^\p{L}\p{N}]+/gu, '_')}.xlsx`, new Blob([tep as BlobPart], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
   }
 
   return (
-    <TeacherShell title={`Báo cáo — ${session.title}`} back="/gv" right={<Btn onClick={exportCsv}>⬇️ Xuất Excel (CSV)</Btn>}>
+    <TeacherShell title={`Báo cáo — ${session.title}`} back="/gv" right={<Btn onClick={taiExcel}>⬇️ Tải kết quả (Excel)</Btn>}>
       {data.pending_grading > 0 && (
         <div className="card row between"><span>Còn <b>{data.pending_grading}</b> bài chờ chấm, chưa tính vào điểm dưới đây.</span><Btn onClick={() => setGrading(true)}>✍️ Chấm bài</Btn></div>
       )}
@@ -49,7 +50,7 @@ export function Report({ id }: { id: string }) {
             ))}
           </tbody>
         </table>
-        <p className="muted">👤 điểm tự làm · 👥 điểm cả nhóm cùng nhận · 👑 điểm do nhóm trưởng gắn tên · 💬 số lần hỏi bot · 🔗 em có tài khoản nhận điểm ở OPEN-EDU. File CSV mở bằng Excel, chép cột sang mẫu VnEdu khi cần.</p>
+        <p className="muted">👤 điểm tự làm · 👥 điểm cả nhóm cùng nhận · 👑 điểm do nhóm trưởng gắn tên · 💬 số lần hỏi bot · 🔗 em có tài khoản nhận điểm ở OPEN-EDU. Tệp Excel có ba trang: Bảng điểm, Bài làm của từng em, Thống kê câu hỏi.</p>
       </section>
     </TeacherShell>
   );
