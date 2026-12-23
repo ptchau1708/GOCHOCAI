@@ -6,7 +6,7 @@ import { ltiFinish, ltiLaunch, ltiLogin } from './lti/oidc.js';
 import { toolKeys } from './lti/config.js';
 import { aiEnabled } from './ai.js';
 import { env } from './env.js';
-import { sql } from './db.js';
+import { requestEnd, requestStart, resetSql, sql } from './db.js';
 
 const router = new Router();
 teacherRoutes(router);
@@ -39,7 +39,23 @@ function pathOf(req: Req) {
   return { path: u.pathname, query: u.searchParams };
 }
 
+// Quá hạn này thì trả 503 (máy HS giữ bài và tự gửi lại) trước khi Vercel cắt ở giây 30
+const REQUEST_TIMEOUT_MS = () => Number(process.env.DB_REQUEST_TIMEOUT_MS) || 25_000;
+
 export async function handle(req: Req, res: Res) {
+  requestStart();
+  let ended = false;
+  const end = () => { if (!ended) { ended = true; requestEnd(); } };
+  const timer = setTimeout(() => {
+    resetSql(); end();
+    if (res.writableEnded) return;
+    if ((req.url || '').includes('/lti/')) sendHtml(res, 503, messagePage('Chưa mở được GócHọc AI', 'Máy chủ đang bận. Em mở lại sau ít giây nhé.'));
+    else sendJson(res, 503, { error: 'Máy chủ đang bận, thử lại sau ít giây nhé.' });
+  }, REQUEST_TIMEOUT_MS());
+  try { await route(req, res); } finally { clearTimeout(timer); end(); }
+}
+
+async function route(req: Req, res: Res) {
   const { path, query } = pathOf(req);
   const isLti = path.startsWith('/lti/');
   try {

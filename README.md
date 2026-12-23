@@ -12,7 +12,7 @@ App gồm **1 trang web** (Vite + React) và **1 hàm máy chủ** (Vercel), d�
 | Học sinh | Vào bằng mã 4 số (bàn phím số to) hoặc mở thẳng từ OPEN-EDU; Quick Switch trên máy dùng chung; nộp bài theo đúng cách chấm; hỏi bot (gợi ý dần, không cho đáp án); nhắn thầy/cô; hồ sơ XP, huy hiệu, điểm tách 3 loại; mất mạng vẫn nộp (tự gửi lại); cài lên màn hình chính (PWA) |
 | LTI 1.3 | Đăng nhập OIDC, kiểm đủ id_token (chữ kí, iss, aud, exp, nonce, deployment_id, state dùng 1 lần); chạy trong khung Safari/iPad (kho lưu trữ nền tảng); Deep Linking (thầy/cô giao phiên thành Trang học); AGS gửi tổng điểm phiên; xAPI gửi từng câu kèm mã kĩ năng; hàng đợi gửi lại khi lỗi; nhiều nền tảng cùng lúc (OPEN-EDU, Moodle…) |
 
-Đã kiểm thử: `npm run test:lti` (luồng lớp học đầu–cuối, 18/18), `npm run test:full` (92 tình huống: LTI đúng/sai, bảo mật, 3 cách chấm, luân chuyển, gửi điểm khi nền tảng lỗi, 35 HS cùng lúc, nhiều lớp/nhiều thầy cô — 92/92; thêm `TEST_ADMIN_URL` có bảng OPEN-EDU giả thì 98/98), `npm run test:hangdoi` (nộp bài khi mất mạng, 8/8, không cần CSDL). Hai lệnh đầu cần `DATABASE_URL` trỏ tới một CSDL Postgres **thử nghiệm** (đừng dùng CSDL thật).
+Đã kiểm thử: `npm run test:lti` (luồng lớp học đầu–cuối, 18/18), `npm run test:full` (92 tình huống: LTI đúng/sai, bảo mật, 3 cách chấm, luân chuyển, gửi điểm khi nền tảng lỗi, 35 HS cùng lúc, nhiều lớp/nhiều thầy cô — 92/92; thêm `TEST_ADMIN_URL` có bảng OPEN-EDU giả thì 98/98), `npm run test:hangdoi` (nộp bài khi mất mạng, 8/8, không cần CSDL), `npm run test:ketnoi` (kết nối CSDL chết ngầm khi máy chủ ngủ, 3/3). Trừ `test:hangdoi`, các lệnh cần `DATABASE_URL` trỏ tới một CSDL Postgres **thử nghiệm** (đừng dùng CSDL thật).
 
 ## Triển khai (khoảng 30 phút)
 

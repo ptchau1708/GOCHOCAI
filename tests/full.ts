@@ -24,8 +24,9 @@ process.env.OPENEDU_ISSUER = PLATFORM;
 process.env.OPENEDU_LOGIN_URL = 'https://openedu-hocopenlms.vercel.app/ung-dung/gochoc-ai';
 
 const { handle } = await import('../server/handler.js');
+// Kết nối riêng của bộ thử: kết nối của app được thay mới sau vài giây nghỉ
 const { sql } = await import('../server/db.js');
-const db = sql();
+const db = (await import('postgres')).default(process.env.DATABASE_URL!, { prepare: false, max: 2 });
 
 // ── Nền tảng giả (có thể bật lỗi) ──────────────────────────────
 const platPriv = await importPKCS8(pk.privateKey, 'RS256');
@@ -824,7 +825,7 @@ try {
   console.error('LỖI NGOÀI DỰ KIẾN', e);
   results.push({ group: 'khác', name: 'Lỗi ngoài dự kiến', ok: false, err: String(e) });
 } finally {
-  platform.close(); app.close(); await db.end();
+  platform.close(); app.close(); await db.end(); await sql().end();
   const pass = results.filter((r) => r.ok).length;
   console.log(`\n══════ KẾT QUẢ: ${pass}/${results.length} tình huống đạt ══════`);
   for (const r of results.filter((x) => !x.ok)) console.log(`✘ [${r.group}] ${r.name}: ${r.err}`);
