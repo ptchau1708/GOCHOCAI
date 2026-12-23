@@ -12,7 +12,9 @@
     "test:lti": "tsx tests/e2e.ts",
     "test:full": "tsx tests/full.ts",
     "test:hangdoi": "tsx tests/hang-doi.ts",
-    "test:ketnoi": "tsx tests/ket-noi.ts"
+    "test:ketnoi": "tsx tests/ket-noi.ts",
+    "test:word": "tsx tests/word.ts",
+    "mau:word": "tsx scripts/tao-mau-word.ts"
   },
   "dependencies": {
     "jose": "^5.9.6",

@@ -12,7 +12,7 @@ App gồm **1 trang web** (Vite + React) và **1 hàm máy chủ** (Vercel), d�
 | Học sinh | Vào bằng mã 4 số (bàn phím số to) hoặc mở thẳng từ OPEN-EDU; Quick Switch trên máy dùng chung; nộp bài theo đúng cách chấm; hỏi bot (gợi ý dần, không cho đáp án); nhắn thầy/cô; hồ sơ XP, huy hiệu, điểm tách 3 loại; mất mạng vẫn nộp (tự gửi lại); cài lên màn hình chính (PWA) |
 | LTI 1.3 | Đăng nhập OIDC, kiểm đủ id_token (chữ kí, iss, aud, exp, nonce, deployment_id, state dùng 1 lần); chạy trong khung Safari/iPad (kho lưu trữ nền tảng); Deep Linking (thầy/cô giao phiên thành Trang học); AGS gửi tổng điểm phiên; xAPI gửi từng câu kèm mã kĩ năng; hàng đợi gửi lại khi lỗi; nhiều nền tảng cùng lúc (OPEN-EDU, Moodle…) |
 
-Đã kiểm thử: `npm run test:lti` (luồng lớp học đầu–cuối, 18/18), `npm run test:full` (92 tình huống: LTI đúng/sai, bảo mật, 3 cách chấm, luân chuyển, gửi điểm khi nền tảng lỗi, 35 HS cùng lúc, nhiều lớp/nhiều thầy cô — 92/92; thêm `TEST_ADMIN_URL` có bảng OPEN-EDU giả thì 98/98), `npm run test:hangdoi` (nộp bài khi mất mạng, 8/8, không cần CSDL), `npm run test:ketnoi` (kết nối CSDL chết ngầm khi máy chủ ngủ, 3/3). Trừ `test:hangdoi`, các lệnh cần `DATABASE_URL` trỏ tới một CSDL Postgres **thử nghiệm** (đừng dùng CSDL thật).
+Đã kiểm thử: `npm run test:lti` (luồng lớp học đầu–cuối, 18/18), `npm run test:full` (92 tình huống: LTI đúng/sai, bảo mật, 3 cách chấm, luân chuyển, gửi điểm khi nền tảng lỗi, 35 HS cùng lúc, nhiều lớp/nhiều thầy cô — 92/92; thêm `TEST_ADMIN_URL` có bảng OPEN-EDU giả thì 98/98), `npm run test:hangdoi` (nộp bài khi mất mạng, 8/8, không cần CSDL), `npm run test:ketnoi` (kết nối CSDL chết ngầm khi máy chủ ngủ, 3/3), `npm run test:word` (đọc tệp Word, 50/50, không cần CSDL). Trừ `test:hangdoi` và `test:word`, các lệnh cần `DATABASE_URL` trỏ tới một CSDL Postgres **thử nghiệm** (đừng dùng CSDL thật).
 
 ## Triển khai (khoảng 30 phút)
 
@@ -63,6 +63,16 @@ npm run keys        # tạo private.key, public.key và in ra 1 dòng cho LTI_PR
 - [ ] HS làm 1 trắc nghiệm có mã kĩ năng → thấy ở **Hồ sơ học sinh → Hoạt động ở ứng dụng khác**, mức thành thạo đổi
 - [ ] Kết thúc phiên → điểm chuyển "Hoàn thành"
 - [ ] Tắt app ở trang Quản trị → mở app bị từ chối
+
+## Tạo góc học từ tệp Word
+
+- Trang giáo viên: **📄 Tạo từ tệp Word**. Trong màn hình soạn: **📄 Thêm từ Word** (thêm góc vào phiên đang có).
+- Tệp `.docx` được đọc ngay trên trình duyệt, không gửi lên máy chủ, không dùng AI. Chỉ nội dung đã xem trước mới được lưu.
+- Nhận ra: `Góc 1: …`, `Nhiệm vụ 1: Tên (Trắc nghiệm | Tự luận | Thực hành | Chụp ảnh, 10 điểm)`, `Câu 1:` và `A. B. C. D.` (kể cả số tự động của Word), `Hướng dẫn:`, `Kiến thức:`, `Gợi ý:`, `Các bước:`, `Tiêu chí:`, `Bài mẫu:`.
+- Đáp án đúng: gạch chân, đậm, màu, tô nền, dấu `*`, dòng `Đáp án: B`, hoặc bảng đáp án cuối tệp. Câu chưa rõ đáp án thì thầy/cô phải chọn trước khi tạo.
+- Tệp không chia góc (đề, phiếu bài tập) thì app chia đều câu hỏi vào số góc thầy/cô chọn.
+- Chưa hỗ trợ: hình ảnh trong tệp, tệp `.doc` đời cũ, PDF.
+- Mã: `src/word/` (đọc tệp, nhận dạng), `src/teacher/TaoTuWord.tsx` (màn hình). Tệp mẫu `public/mau-goc-hoc.docx` tạo lại bằng `npm run mau:word`.
 
 ## Chạy trên máy
 ```bash

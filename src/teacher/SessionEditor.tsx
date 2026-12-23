@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 import { Btn, DEFAULT_SCORING, ErrorBox, Loading, Modal, SCORING_LABEL, TYPE_LABEL, go, toast } from '../ui';
 import { TeacherShell } from './TeacherHome';
+import { TaoTuWord } from './TaoTuWord';
 
 const EMOJIS = ['🔍', '✋', '🎨', '🌱', '📖', '✍️', '🧮', '🔬', '🎵', '🗺️', '💡', '🧩'];
 const PERSONAS: Record<string, string> = { friendly: '😊 Thân thiện', coach: '🏅 Huấn luyện viên', explorer: '🧭 Nhà thám hiểm', calm: '🌿 Nhẹ nhàng' };
@@ -20,6 +21,7 @@ export function SessionEditor({ id }: { id: string }) {
   const [cur, setCur] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [botTest, setBotTest] = useState(false);
+  const [tuWord, setTuWord] = useState(false);
 
   async function load() {
     try {
@@ -92,6 +94,7 @@ export function SessionEditor({ id }: { id: string }) {
           <button key={s.id || i} className={`tab ${i === cur ? 'on' : ''}`} onClick={() => setCur(i)}>{s.emoji} {s.name || `Góc ${i + 1}`} <small>({s.tasks.length})</small></button>
         ))}
         {d.stations.length < 10 && <button className="tab add" onClick={() => { upd({ stations: [...d.stations, { name: `Góc ${d.stations.length + 1}`, emoji: EMOJIS[d.stations.length % 12], tasks: [], bot_persona: 'friendly', bot_max_hints: 3 }] }); setCur(d.stations.length); }}>＋ Góc</button>}
+        <button className="tab add" onClick={() => setTuWord(true)}>📄 Thêm từ Word</button>
       </div>
 
       <section className="card station-edit">
@@ -129,6 +132,7 @@ export function SessionEditor({ id }: { id: string }) {
         </div>
       </section>
       <div className="sticky-save">{dirty && <Btn kind="big" onClick={save}>💾 Lưu thay đổi</Btn>}</div>
+      {tuWord && <TaoTuWord dangSoan={d.stations} onClose={() => setTuWord(false)} onThem={(all) => { upd({ stations: all }); setCur(0); }} />}
       {botTest && st.id && <BotTester sessionId={id} station={st} onClose={() => setBotTest(false)} />}
     </TeacherShell>
   );

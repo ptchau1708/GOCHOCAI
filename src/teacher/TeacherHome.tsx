@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { api, setToken } from '../api';
 import { Btn, ErrorBox, Loading, Modal, go, toast, useLoad } from '../ui';
+import { TaoTuWord } from './TaoTuWord';
 
-const SUBJECTS = ['Tiếng Việt', 'Toán', 'Khoa học', 'Lịch sử và Địa lí', 'Đạo đức', 'Tin học', 'Công nghệ', 'Tiếng Anh', 'Âm nhạc', 'Mĩ thuật', 'Hoạt động trải nghiệm', 'Tự nhiên và Xã hội'];
+export const SUBJECTS = ['Tiếng Việt', 'Toán', 'Khoa học', 'Lịch sử và Địa lí', 'Đạo đức', 'Tin học', 'Công nghệ', 'Tiếng Anh', 'Âm nhạc', 'Mĩ thuật', 'Hoạt động trải nghiệm', 'Tự nhiên và Xã hội'];
 const STATUS: Record<string, string> = { draft: '📝 Nháp', lobby: '🚪 Phòng chờ', running: '🟢 Đang học', ended: '🏁 Đã xong' };
 
 export function TeacherShell({ title, back, children, right }: { title: string; back?: string; children: React.ReactNode; right?: React.ReactNode }) {
@@ -22,6 +23,7 @@ export function TeacherShell({ title, back, children, right }: { title: string; 
 export function TeacherHome() {
   const { data, error, reload } = useLoad(() => api('/api/teacher/me', { as: 't' }), []);
   const [newSes, setNewSes] = useState(false);
+  const [tuWord, setTuWord] = useState(false);
   const [newClass, setNewClass] = useState(false);
   if (error) return <div className="page"><ErrorBox text={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
@@ -35,8 +37,8 @@ export function TeacherHome() {
       {!data.ai && <div className="info">🤖 Bot đang chạy <b>chế độ gợi ý theo nội dung thầy/cô nhập</b>. Muốn bot trò chuyện bằng AI: đặt <code>GEMINI_API_KEY</code> (miễn phí) khi triển khai.</div>}
 
       <section>
-        <div className="row between"><h2>📚 Phiên học</h2><Btn onClick={() => setNewSes(true)}>＋ Tạo phiên</Btn></div>
-        {!sessions.length && <div className="card muted">Chưa có phiên nào. Bấm <b>＋ Tạo phiên</b> để soạn bài dạy theo góc đầu tiên.</div>}
+        <div className="row between"><h2>📚 Phiên học</h2><div className="row"><Btn kind="soft" onClick={() => setTuWord(true)}>📄 Tạo từ tệp Word</Btn><Btn onClick={() => setNewSes(true)}>＋ Tạo phiên</Btn></div></div>
+        {!sessions.length && <div className="card muted">Chưa có phiên nào. Bấm <b>＋ Tạo phiên</b> để soạn bài dạy theo góc đầu tiên, hoặc <b>📄 Tạo từ tệp Word</b> nếu đã có bài soạn sẵn.</div>}
         <div className="grid">
           {sessions.map((s: any) => (
             <div key={s.id} className="card session-card">
@@ -76,6 +78,7 @@ export function TeacherHome() {
       </section>
 
       {newSes && <NewSession classes={classes} onClose={() => setNewSes(false)} />}
+      {tuWord && <TaoTuWord classes={classes} onClose={() => setTuWord(false)} />}
       {newClass && <NewClass onClose={() => setNewClass(false)} onDone={(id) => go(`/gv/lop/${id}`)} />}
     </TeacherShell>
   );

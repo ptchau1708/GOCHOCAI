@@ -209,3 +209,16 @@ details summary { cursor: pointer; font-weight: 600; margin: 10px 0; }
 .badge-big small { font-size: 12px; text-align: center; }
 .openedu-card { margin: 0 auto 16px; text-align: center; }
 .btn.openedu-btn { background: #2a9d8f; box-shadow: 0 4px 0 #1f7a6f; }
+
+/* Tạo góc từ tệp Word */
+.word-drop { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; border: 2px dashed var(--teal); background: var(--teal-l); border-radius: 16px; padding: 30px 14px; margin: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
+.word-drop.gon { padding: 12px; } .word-drop.on { background: #c9ece7; }
+.word-drop:focus-within { outline: 3px solid var(--sky); }
+.word-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.word-drop small { color: var(--muted); }
+.word-help { font-size: 14.5px; line-height: 1.55; } .word-help .btn { text-decoration: none; }
+.word-goc { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 8px 0; }
+.word-goc summary { cursor: pointer; } .word-goc p { white-space: pre-line; margin: 6px 0; }
+.word-goc li, .word-thieu b { white-space: pre-line; }
+.word-pa { display: inline-block; margin: 2px 14px 2px 0; color: var(--muted); } .word-pa.dung { color: var(--teal); font-weight: 700; }
+.word-thieu .choice { flex: 0 1 auto; min-width: 90px; } .word-thieu .bo { opacity: .55; }
