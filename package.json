@@ -13,6 +13,8 @@
     "test:full": "tsx tests/full.ts",
     "test:hangdoi": "tsx tests/hang-doi.ts",
     "test:hocsinh": "tsx tests/hoc-sinh.ts",
+    "test:lop": "tsx tests/lop.ts",
+    "test:qr": "tsx tests/qr.ts",
     "test:ketnoi": "tsx tests/ket-noi.ts",
     "test:word": "tsx tests/word.ts",
     "test:excel": "tsx tests/excel.ts",

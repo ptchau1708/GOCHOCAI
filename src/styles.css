@@ -105,8 +105,6 @@ details summary { cursor: pointer; font-weight: 600; margin: 10px 0; }
 .opt { gap: 6px; }
 .sticky-save { position: fixed; bottom: 14px; right: 14px; width: 220px; }
 
-.status-bar { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; }
-.status-bar > div:not(.row) { display: flex; flex-direction: column; }
 .group-card.help { border: 3px solid var(--sun); animation: pulse 1.6s infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 6px rgba(255, 183, 3, .25); } }
 .station-pill { background: #f4efe6; display: inline-block; border-radius: 999px; padding: 4px 12px; font-weight: 600; }
@@ -120,9 +118,6 @@ details summary { cursor: pointer; font-weight: 600; margin: 10px 0; }
 .chip { display: inline-flex; gap: 6px; align-items: center; border: 2px solid var(--line); border-radius: 999px; padding: 6px 12px; font-size: 14px; font-weight: 600; background: #fff; cursor: pointer; margin: 2px; font-family: inherit; }
 .chip.on { border-color: var(--teal); background: var(--teal-l); }
 .chip.off { opacity: .5; text-decoration: line-through; }
-.lobby-group { border-top: 1px solid var(--line); padding: 8px 0; }
-.lobby-group ul { list-style: none; padding: 0; margin: 4px 0; }
-.lobby-group select { width: auto; padding: 4px 8px; font-size: 13px; }
 .msg-list { max-height: 320px; overflow: auto; }
 .msg { background: #faf6ef; border-radius: 12px; padding: 8px 12px; margin: 6px 0; }
 .msg.me { background: var(--teal-l); }
@@ -132,9 +127,6 @@ details summary { cursor: pointer; font-weight: 600; margin: 10px 0; }
 .copy-row .muted { width: 120px; }
 .pick { display: flex; gap: 12px; align-items: center; cursor: pointer; }
 .pick.on { outline: 3px solid var(--teal); }
-.tv { position: fixed; inset: 0; background: var(--pri); color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 200; text-align: center; font-size: 22px; }
-.tv-code { display: flex; gap: 2vw; margin: 3vh 0; }
-.tv-code span { background: #fff; color: var(--pri-d); font-size: 18vw; font-weight: 800; width: 20vw; border-radius: 4vw; line-height: 1.2; font-family: ui-monospace, monospace; }
 
 /* Học sinh */
 .code-input { font-size: 44px; text-align: center; letter-spacing: 18px; font-weight: 800; padding: 10px; font-family: ui-monospace, monospace; }
@@ -258,3 +250,32 @@ body:has(.play) { background: #fff9ef; } body:has(.play) .toasts { bottom: auto;
 @media (max-height: 760px) { .hs-ma i { width: 58px; height: 64px; font-size: 36px; } .hs-phim button { min-height: 56px; } .hs-phim { gap: 8px; } .hs-loinhan { min-height: 40px; } .hs-vao { gap: 8px; } }
 @media (max-width: 420px) { .hs-tag { display: none; } .play .hs-cot .hs-phu { padding: 8px 6px; font-size: 17px; } .hs-dau .row { gap: 6px; } .hs-dau .spacer { display: none; } .hs-toi { flex: 1; gap: 8px; } .hs-toi b { font-size: 17px; } .hs-mat { font-size: 28px; } }
 @media (prefers-reduced-motion: reduce) { .play *, .bounce { animation: none !important; transition: none !important; } }
+
+/* ── Thầy cô lên lớp: cả lớp trên một màn hình, nhóm cần giúp nổi lên đầu ── */
+.lop { --pri: #0f6e56; --pri-d: #0a5341; --teal: #0f6e56; --teal-l: #e1f5ee; --muted: #5a5f70; font-size: 17px; line-height: 1.45; }
+.lop p { margin: 0; } .lop h2 { font-size: 22px; margin: 0; } .lop h3 { font-size: 19px; margin: 0; } .lop small { font-size: 15px; color: var(--muted); }
+.lop .btn { min-height: 48px; font-size: 17px; } .lop .btn.ghost { background: #fff; } .lop .chip { min-height: 46px; font-size: 16px; color: var(--ink); } .lop .link { min-height: 44px; font-size: 17px; } .lop .topbar .link { font-size: 26px; min-width: 48px; min-height: 48px; }
+.lop button:focus-visible { outline: 4px solid #85b7eb; outline-offset: 2px; }
+.lop .page { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; } .lop .page > .card, .lop .lop-nhom { margin: 0; } .lop .topbar h1 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
+.lop .timer { font-size: 24px; background: #f4efe6; } .lop .timer.hurry { background: var(--red); } .lop .badge { font-size: 15px; padding: 4px 12px; } .lop .muted, .lop .info { font-size: 16px; }
+.lop-dk { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } .lop-dk > .grow { min-width: 230px; } .lop-dk p { color: var(--muted); }
+.lop-nut { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 10px; }
+.lop-luoi { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; align-items: start; }
+.lop-nhom { display: flex; flex-direction: column; gap: 10px; } .lop-nhom header { display: flex; gap: 12px; align-items: center; } .lop-nhom small { display: block; } .lop-mat { font-size: 36px; line-height: 1; }
+.lop-nhom.can { outline: 4px solid var(--sun); gap: 8px; } .lop-nhom.can .lop-ds, .lop-nhom.can .lop-cam { display: none; } .lop-goi { background: #fff1c2; border-radius: 14px; padding: 10px 12px; display: grid; gap: 6px; } .lop-goi .btn { flex: 1 0 auto; padding: 8px 10px; font-size: 16px; white-space: nowrap; }
+.lop-viec { display: flex; align-items: center; gap: 10px; } .lop-viec b { color: var(--pri); } .lop-cham { display: flex; gap: 5px; flex-wrap: wrap; } .lop-cham i { width: 16px; height: 16px; border-radius: 50%; background: #e3dccd; } .lop-cham i.on { background: var(--pri); }
+.lop-ds { overflow-wrap: anywhere; } .lop-cam { font-size: 15px; color: var(--muted); }
+.lop-tien { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0; padding: 0; color: var(--muted); font-weight: 600; } .lop-tien li { display: flex; align-items: center; gap: 8px; } .lop-tien i { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-style: normal; background: #ece4d6; } .lop-tien .nay { color: var(--ink); } .lop-tien .nay i { background: var(--pri); color: #fff; } .lop-tien .xong i { background: var(--teal-l); color: var(--pri); }
+.lop-buoc { display: grid; gap: 14px; justify-items: start; padding: 22px; } .lop-vao { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; } .lop-vao > .grow { min-width: 220px; } .lop-ma { display: block; font-size: 44px; line-height: 1.1; letter-spacing: 6px; font-variant-numeric: tabular-nums; }
+.lop-le { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; background: #fff1c2; } .lop-le small { width: 100%; color: var(--ink); }
+.lop-ten { display: flex; flex-wrap: wrap; gap: 6px; } .lop-ten .chip { margin: 0; } .lop-chia { gap: 14px 28px; } .lop-so { font-size: 24px; min-width: 32px; text-align: center; } .lop-chia .btn { width: 52px; font-size: 24px; padding: 0; }
+.lop-hang { display: grid; gap: 8px; } .lop-hang > button:not(.btn) { display: flex; gap: 12px; align-items: center; min-height: 52px; padding: 8px 14px; font: inherit; text-align: left; color: var(--ink); background: #fff; border: 2px solid var(--line); border-radius: 14px; cursor: pointer; } .lop-hang .btn { justify-content: flex-start; } .lop-dugio { padding: 8px 4px; }
+.lop .modal { padding: 20px; } .lop .modal > * + * { margin-top: 14px; } .lop .modal h3 { font-size: 21px; } .lop .modal-head .x { width: 48px; height: 48px; flex: none; } .lop-hoi { justify-content: flex-end; } .lop-trong { padding: 24px 0; text-align: center; } .lop .bubble, .lop .msg { font-size: 17px; } .lop .msg-list { max-height: 60vh; }
+.lop .grade-item { display: grid; gap: 10px; border: 2px solid var(--line); border-left-width: 6px; box-shadow: none; } .lop input, .lop textarea { font-size: 17px; min-height: 48px; } .lop label { font-size: 16px; } .lop-may { font-size: 16px; color: var(--muted); } .lop-may.vao { color: var(--pri); font-weight: 700; } .lop .lop-diem { min-width: 56px; justify-content: center; font-size: 19px; }
+.chieu { position: fixed; inset: 0; z-index: 200; background: #fff; color: #1c1e2b; display: flex; flex-direction: column; padding: 2vmin 3vmin; font-size: clamp(18px, 2.6vmin, 34px); overflow: auto; } .chieu header { display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.chieu main { flex: 1; display: flex; align-items: center; justify-content: center; gap: 5vw; } .chieu figure { margin: 0; text-align: center; } .chieu svg { width: min(62vh, 42vw); display: block; } .chieu figcaption, .chieu section p { font-weight: 600; } .chieu section { max-width: 46vw; }
+.chieu-so { display: flex; gap: 1.2vw; margin-top: 3vh; } .chieu-so span { background: var(--pri); color: #fff; font-weight: 800; font-size: min(11vw, 26vh); line-height: 1.25; width: min(10vw, 22vh); text-align: center; border-radius: 2vmin; font-variant-numeric: tabular-nums; }
+.chieu footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 16px; font-size: clamp(16px, 2.2vmin, 28px); } .chieu footer span { padding: 6px 16px; border-radius: 99px; background: #f4efe6; } .chieu footer .vao { background: var(--teal-l); color: var(--pri-d); font-weight: 700; }
+@media (max-aspect-ratio: 1/1) { .chieu main { flex-direction: column; gap: 3vh; } .chieu svg { width: min(76vw, 46vh); } .chieu section { max-width: none; text-align: center; } .chieu-so { justify-content: center; } .chieu-so span { font-size: 17vw; width: 16vw; } }
+@media (max-width: 600px) { .lop-nut { grid-template-columns: 1fr 1fr; } .lop-nut .btn { padding: 8px; font-size: 16px; } .lop-dk .btn, .lop-vao .btn { width: 100%; } .lop .topbar h1 { max-width: 48vw; } .lop .timer { font-size: 20px; } .lop-luoi { grid-template-columns: 1fr; } }
+@media (prefers-reduced-motion: reduce) { .group-card.help { animation: none; } }

@@ -4,7 +4,7 @@ import { Btn, ErrorBox, Loading, SCORING_LABEL, downloadFile, go, useLoad } from
 import { taoXlsx } from '../excel/xlsx';
 import { trangKetQua } from '../excel/ketQua';
 import { TeacherShell } from './TeacherHome';
-import { Grading } from './LiveClass';
+import { Grading } from './ChamBai';
 
 const fmt = (n: number) => (Math.round(n * 100) / 100).toString().replace('.', ',');
 
@@ -27,7 +27,7 @@ export function Report({ id }: { id: string }) {
       {data.pending_grading > 0 && (
         <div className="card row between"><span>Còn <b>{data.pending_grading}</b> bài chờ chấm, chưa tính vào điểm dưới đây.</span><Btn onClick={() => setGrading(true)}>✍️ Chấm bài</Btn></div>
       )}
-      {grading && <Grading id={id} onClose={() => { setGrading(false); void reload(); }} />}
+      {grading && <div className="lop"><Grading id={id} onClose={() => { setGrading(false); void reload(); }} /></div>}
       <section className="row wrap stats">
         <div className="card stat"><b>{students.length}</b><span>học sinh</span></div>
         <div className="card stat"><b>{fmt(avg)}/{max}</b><span>điểm trung bình</span></div>

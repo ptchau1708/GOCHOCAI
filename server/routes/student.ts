@@ -55,7 +55,7 @@ export function studentRoutes(r: Router) {
     const [s] = await db`select id, title, status, device_mode, class_id from sessions where join_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
     if (!s) await failed(req, 'join');
     if (!s) throw notFound('Không tìm thấy phiên đang mở với mã này. Em hỏi lại thầy/cô nhé.');
-    const groups = await db`select id, name, emoji from groups where session_id = ${s.id} order by created_at`;
+    const groups = await db`select id, name, emoji from groups where session_id = ${s.id} order by created_at, start_offset, name, id`;
     const members = groups.length ? await db`
       select gm.group_id, st.id, st.display_name from group_members gm join students st on st.id = gm.student_id
       where gm.group_id in ${db(groups.map((g) => g.id))} order by st.display_name` : [];

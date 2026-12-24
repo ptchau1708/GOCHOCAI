@@ -632,6 +632,10 @@ try {
     for (const st of f.stations) st.tasks = [{ title: 'q', type: 'quiz', points: 10, content: { questions: [{ q: 'q', options: ['1', '2'], answer: 0 }] } }];
     await api(`/api/teacher/sessions/${s.id}`, { t: T, method: 'PUT', body: { ...f.session, class_id: c.id, device_mode: 'individual', stations: f.stations } });
     await api(`/api/teacher/sessions/${s.id}/groups`, { t: T, body: { mode: 'gender_balanced', count: 7 } });
+    // Các nhóm chia cùng lúc có giờ tạo giống nhau: thứ tự vẫn phải đứng yên sau khi có nhóm bị cập nhật
+    const thuTu = async () => (await api(`/api/teacher/sessions/${s.id}/live`, { t: T })).groups.map((g: any) => g.name).join();
+    const truoc = await thuTu();
+    for (const g of (await api(`/api/teacher/sessions/${s.id}/live`, { t: T })).groups.slice(0, 3)) { await api(`/api/teacher/groups/${g.id}/clear-help`, { t: T, body: {} }); assert.equal(await thuTu(), truoc, 'thứ tự nhóm bị đổi'); }
     await api(`/api/teacher/sessions/${s.id}/start`, { t: T, body: {} });
     const lv = await api(`/api/teacher/sessions/${s.id}/live`, { t: T });
     const toks = await Promise.all(lv.groups.flatMap((g: any) => g.members.map((m: any) => api('/api/join/enter', { body: { code: lv.session.join_code, student_id: m.id } }).then((r) => r.token))));

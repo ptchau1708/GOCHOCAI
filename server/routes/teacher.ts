@@ -300,7 +300,7 @@ export function teacherRoutes(r: Router) {
     const db = sql();
     const [s] = await db`select * from sessions where id = ${params.id}`;
     if (!s.class_id) throw bad('Phiên chưa gắn lớp. Thầy/cô chọn lớp ở phần Cài đặt phiên trước nhé.');
-    if (s.status === 'running') throw bad('Đang học thì không chia lại cả lớp được (sẽ mất máy nhóm, chat). Thầy/cô chuyển từng bạn ở ô "Chuyển" nhé.');
+    if (s.status === 'running') throw bad('Đang học thì không chia lại cả lớp được (sẽ mất máy nhóm, chat). Thầy/cô chạm vào tên từng bạn để đổi nhóm nhé.');
     const students = await db`select id, gender from students where class_id = ${s.class_id}`;
     const exclude = new Set<string>(Array.isArray(body.absent) ? body.absent : []);
     const present = students.filter((x) => !exclude.has(x.id));
@@ -648,7 +648,7 @@ export async function liveView(sessionId: string, full: boolean) {
   const round = effectiveRound(s);
   const stations = await db`select id, name, emoji, order_num from stations where session_id = ${sessionId} order by order_num`;
   const tasks = stations.length ? await db`select id, station_id, title, type, points, scoring_mode from tasks where station_id in ${db(stations.map((x) => x.id))} order by order_num` : [];
-  const groups = await db`select * from groups where session_id = ${sessionId} order by created_at`;
+  const groups = await db`select * from groups where session_id = ${sessionId} order by created_at, start_offset, name, id`;
   const members = groups.length ? await db`
     select gm.group_id, gm.role, st.id, st.display_name, st.gender, st.lti_sub is not null as from_lti
     from group_members gm join students st on st.id = gm.student_id where gm.group_id in ${db(groups.map((g) => g.id))} order by st.display_name` : [];
