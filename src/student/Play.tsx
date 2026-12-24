@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, deviceId, dropFailed, failedQueue, flushQueue, getToken, queueSize, retryFailed, setToken, submitWithQueue, uid } from '../api';
-import { Btn, Countdown, Loading, Modal, SCORING_LABEL, compressImage, go, toast, useLoad } from '../ui';
+import { api, deviceId, dropFailed, failedQueue, flushQueue, getToken, isQueued, queueSize, retryFailed, setToken } from '../api';
+import { Btn, Countdown, Loading, Modal, go, toast, useLoad, useRoute } from '../ui';
+import { GoiThayCo, HoiCu } from './HoiCu';
+import { LamBai, ten } from './LamBai';
+import { chuCua, dsNhap, layNhap } from './nhap';
+import { CACH_LAM, LOI, banTiep, soDep, trangThai, viecTiep } from './viec';
 
 function ding() {
   try {
@@ -9,7 +13,9 @@ function ding() {
     g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.4); o.start(); o.stop(a.currentTime + 0.4);
   } catch { /* không có âm thanh */ }
 }
-const first = (name: string) => name.split(' ').pop() || name;
+const HINH: Record<string, string> = { quiz: '❓', short_answer: '✏️', practice: '✋', photo: '📷' };
+const moViec = (id: string) => go(`/hs/viec/${id}`);
+const dongViec = () => location.replace('#/hs');     // nút Lùi của máy không mở lại việc vừa đóng
 
 export function Play() {
   const hasToken = !!getToken('s');
@@ -27,8 +33,10 @@ export function Play() {
     lastMsg.current = Math.max(lastMsg.current, ...r.messages.map((m: any) => m.id), 0) || lastMsg.current || -1;
     return r;
   }, [], 4000);
-  const [openTask, setOpenTask] = useState<string | null>(null);
-  const [help, setHelp] = useState(false);
+  const viecId = useRoute().split('/')[3] || null;     // #/hs/viec/<id>
+  const mo = useRef<any>(null);                        // việc đang mở, giữ lại khi nhóm đã sang góc khác
+  const [nhom, setNhom] = useState(false);             // đang chọn bạn cầm máy
+  const [gop, setGop] = useState<'cu' | 'thay' | 'bo' | null>(null);
   const [online, setOnline] = useState(navigator.onLine);
   useEffect(() => {
     const on = () => setOnline(true), off = () => setOnline(false);
@@ -37,247 +45,125 @@ export function Play() {
   }, []);
 
   useEffect(() => { if (!hasToken) go('/vao'); }, [hasToken]);
+  const s = data?.session, g = data?.group, meId: string | null = data ? (data.kind === 'g' ? g?.active_student_id : data.me?.id) || null : null;
+  const nhapCu = s ? dsNhap(s.id) : [];
+  // Việc đang mở: ưu tiên bản mới từ máy chủ, rồi tới bản đang giữ, rồi tới bản chụp trong bài nháp
+  const song = data?.tasks.find((t: any) => t.id === viecId);
+  if (song) mo.current = { ...song, goc: data.station?.id };
+  else if (viecId && mo.current?.id !== viecId) mo.current = nhapCu.find((n) => n.task.id === viecId)?.task || null;
+  const viec = viecId ? mo.current : null;
+  useEffect(() => { if (data && viecId && !viec) dongViec(); }, [data, viecId, viec]);
+
   if (!hasToken) return null;
   if (error && !data) {
-    if (/vào lại|đặt lại|không còn/.test(error)) return <div className="center-page kid"><div className="card narrow"><p>{error}</p><Btn onClick={() => { setToken('s', null); go('/vao'); }}>Nhập mã phiên</Btn></div></div>;
-    return <div className="center-page"><div className="card narrow"><p>📡 {error}</p><Btn onClick={reload}>Thử lại</Btn></div></div>;
+    if (/vào lại|đặt lại|không còn/.test(error)) return <div className="center-page kid"><div className="card narrow"><p>{error}</p><Btn onClick={() => { setToken('s', null); go('/vao'); }}>Nhập mã vào lớp</Btn></div></div>;
+    return <div className="center-page kid"><div className="card narrow"><p>📡 {error}</p><Btn onClick={reload}>Thử lại</Btn></div></div>;
   }
   if (!data) return <Loading />;
 
-  const s = data.session;
-  const g = data.group;
-  const shared = data.kind === 'g';
-  const failed = failedQueue();
-  const active = g?.members.find((m: any) => m.id === g.active_student_id) || null;
-  const meId = shared ? g?.active_student_id : data.me?.id;
+  const shared = data.kind === 'g', failed = failedQueue(), me = g?.members.find((m: any) => m.id === meId) || null;
+  const choGui = (t: any, id = meId) => isQueued(t.id, t.scoring_mode === 'individual' ? id : null);
+  const tt = (t: any) => trangThai(t, meId, { nhap: !!layNhap(s.id, t.id, chuCua(t, meId, g?.id)), choGui: choGui(t) });
+  const ds = data.tasks.map((t: any) => ({ t, tt: tt(t) }));
+  const tiep: any = viecTiep(ds.filter((x: any) => x.t.id !== viec?.id));
+  // Bài viết dở ở góc trước, của em hoặc của cả nhóm
+  const doDang = nhapCu.filter((n) => !data.tasks.some((t: any) => t.id === n.task.id) && (n.chu === meId || n.chu === `nhom:${g?.id}`));
+  const conDo = (id: string) => nhapCu.some((n) => n.chu === id);
 
-  async function switchTo(id: string) {
-    setData({ ...data, group: { ...g, active_student_id: id } });
-    try { const r = await api('/api/me/switch', { as: 's', body: { student_id: id, device_id: deviceId() } }); setToken('s', r.token); }
-    catch (e: any) { toast(e.message, 'err'); }
-    reload();
+  async function doiBan(id: string, moLai?: string) {
+    if (id !== meId) {
+      const cu = data;
+      setData({ ...data, group: { ...g, active_student_id: id } });
+      try { const r = await api('/api/me/switch', { as: 's', body: { student_id: id, device_id: deviceId() } }); setToken('s', r.token); }
+      catch (e: any) { setData(cu); toast(e.message, 'err'); return; }
+    }
+    setNhom(false);
+    if (moLai) moViec(moLai); else if (viecId) dongViec();
+    await reload();
   }
 
-  return (
-    <div className="play">
-      <header className="play-top">
-        <div className="row between">
-          <div><b>{g ? `${g.emoji} ${g.name}` : s.title}</b>{!online && <span className="badge warn">📡 Mất mạng — bài vẫn được lưu</span>}{queueSize() > 0 && online && <span className="badge soft">⏳ Đang gửi {queueSize()} bài</span>}</div>
-          <div className="row">{s.status === 'running' && <Countdown endsAt={s.ends_at} serverNow={s.server_now} />}
-            <button className="link" onClick={() => go('/hs/ho-so')}>🏅</button></div>
-        </div>
-        {shared && g && (
-          <div className="switch-bar" role="tablist" aria-label="Ai đang làm bài">
-            {g.members.map((m: any) => (
-              <button key={m.id} role="tab" aria-selected={m.id === g.active_student_id} className={`avatar ${m.id === g.active_student_id ? 'on' : ''}`} onClick={() => switchTo(m.id)}>
-                <span className="face">{m.role === 'leader' ? '👑' : m.role === 'secretary' ? '📝' : '🙂'}</span>{first(m.name)}
-              </button>
-            ))}
-          </div>
-        )}
-        {!shared && data.me && <p className="muted">Xin chào <b>{data.me.name}</b> · ⭐ {data.me.xp} XP</p>}
-      </header>
+  const dongHo = s.status === 'running' ? <Countdown endsAt={s.ends_at} serverNow={s.server_now} /> : null;
+  const thu = inbox.length > 0 && <div className="hs-khung"><div className="hs-thu">{inbox.map((m) => (
+      <button key={m.id} type="button" onClick={() => setInbox((x) => x.filter((y) => y.id !== m.id))}>📣 <b>{m.sender_name}:</b> {m.content} <small>Chạm để ẩn</small></button>
+    ))}</div></div>;
+  const chung = <>
+    {gop === 'cu' && data.station && <HoiCu stationId={viec?.goc || data.station.id} onClose={() => setGop(null)} />}
+    {gop === 'thay' && <GoiThayCo onClose={() => { setGop(null); void reload(); }} />}
+    {gop === 'bo' && <Modal title="Bỏ bài chưa gửi được?" onClose={() => setGop(null)}><div className="hs-ds">
+      <p>Bỏ rồi thì không lấy lại được. Em hỏi thầy cô trước nhé.</p>
+      <button type="button" className="btn hs-chinh" onClick={() => setGop(null)}>Giữ lại</button>
+      <Btn className="hs-phu" onClick={() => { dropFailed(); setGop(null); return reload(); }}>Bỏ bài</Btn></div></Modal>}
+  </>;
 
-      {failed.length > 0 && (
-        <div className="card err-box" role="alert">
-          <p>⚠️ {failed.length} bài chưa gửi được: {failed[0].failed} Bài vẫn còn trên máy, em báo thầy/cô nhé.</p>
-          <div className="row wrap">
-            <Btn kind="soft" onClick={async () => { await retryFailed(); await reload(); }}>Gửi lại</Btn>
-            <Btn kind="ghost" onClick={() => { if (confirm('Bỏ các bài chưa gửi được? Không lấy lại được.')) { dropFailed(); return reload(); } }}>Bỏ</Btn>
-          </div>
-        </div>
-      )}
-
-      {inbox.length > 0 && <div className="inbox">{inbox.map((m) => (
-        <div key={m.id} className="teacher-msg" onClick={() => setInbox((x) => x.filter((y) => y.id !== m.id))}>📣 <b>{m.sender_name}:</b> {m.content} <small>(chạm để ẩn)</small></div>
-      ))}</div>}
-
-      {s.status === 'ended' && <div className="card big-msg">🏁 Phiên học đã kết thúc. Cảm ơn các em!<br /><Btn onClick={() => go('/hs/ho-so')}>Xem điểm và huy hiệu</Btn></div>}
-      {(s.status === 'lobby' || s.status === 'draft') && <div className="card big-msg"><span className="bounce">🦉</span> Chờ thầy/cô bắt đầu nhé…{g && <p>Em ở <b>{g.emoji} {g.name}</b></p>}</div>}
-      {s.status === 'running' && !g && <div className="card big-msg">Thầy/cô đang xếp nhóm cho em…</div>}
-      {data.finished_all && <div className="card big-msg">🎉 Nhóm em đã đi hết các góc! Chờ thầy/cô nhé.</div>}
-
-      {data.station && (
-        <main className="station">
-          <div className="station-head">
-            <span className="big-emoji">{data.station.emoji}</span>
-            <div><small>Góc {data.station.index}/{s.station_count}</small><h2>{data.station.name}</h2></div>
-          </div>
-          {data.station.description && <p className="station-desc">{data.station.description}</p>}
-          {shared && <p className="who-now">{active ? <>Đang làm: <b>{active.name}</b></> : <>👆 Bấm tên em ở trên trước khi làm bài</>}</p>}
-
-          <div className="tasks">
-            {data.tasks.map((t: any, i: number) => {
-              const doneFor = Object.keys(t.results);
-              const mine = meId ? t.results[meId] : null;
-              const pending = t.submissions.some((x: any) => x.status === 'pending');
-              const groupDone = t.scoring_mode !== 'individual' && t.submissions.length > 0;
-              return (
-                <div key={t.id} className={`task-card ${openTask === t.id ? 'open' : ''}`}>
-                  <button className="task-head" onClick={() => setOpenTask(openTask === t.id ? null : t.id)}>
-                    <span className="task-num">{mine || groupDone ? '✅' : pending ? '⏳' : i + 1}</span>
-                    <span className="grow"><b>{t.title}</b><small>{SCORING_LABEL[t.scoring_mode].icon} {SCORING_LABEL[t.scoring_mode].name} · {t.points} điểm</small></span>
-                    {g && t.scoring_mode === 'individual' && <span className="dots">{g.members.map((m: any) => <i key={m.id} className={doneFor.includes(m.id) ? 'on' : ''} title={m.name} />)}</span>}
-                  </button>
-                  {openTask === t.id && <TaskDoer key={`${t.id}:${meId}`} task={t} group={g} meId={meId} shared={shared} onDone={reload} />}
-                </div>
-              );
-            })}
-          </div>
-
-          <Chat stationId={data.station.id} studentId={meId} studentName={active?.name || data.me?.name} />
-        </main>
-      )}
-
-      {g && s.status === 'running' && (
-        <button className={`help-fab ${g.help ? 'on' : ''}`} onClick={() => setHelp(true)}>{g.help ? '🙋 Đã báo thầy/cô' : '🙋 Nhắn thầy/cô'}</button>
-      )}
-      {help && <HelpModal onClose={() => { setHelp(false); reload(); }} />}
-    </div>
-  );
-}
-
-function TaskDoer({ task, group, meId, shared, onDone }: { task: any; group: any; meId: string | null; shared: boolean; onDone: () => void }) {
-  const c = task.content;
-  const [choices, setChoices] = useState<(number | null)[]>(() => (c.questions || []).map(() => null));
-  const [text, setText] = useState('');
-  const [checked, setChecked] = useState<boolean[]>(() => (c.steps || []).map(() => false));
-  const [note, setNote] = useState('');
-  const [img, setImg] = useState('');
-  const [tagged, setTagged] = useState<Set<string>>(() => new Set(meId ? [meId] : []));
-  const [result, setResult] = useState<any>(null);
-  const me = group?.members.find((m: any) => m.id === meId);
-  const isLeaderMode = task.scoring_mode === 'group_leader_tag';
-  const leaderOk = !group?.has_leader || (me && me.role !== 'member');
-  // bài nộp gần nhất có tên em (máy chung: của bạn đang cầm máy)
-  const latest = task.submissions.find((x: any) => !meId || x.for.includes(meId)) || null;
-
-  async function submit() {
-    if (task.scoring_mode === 'individual' && !meId) throw new Error('Bấm tên em ở thanh trên cùng trước nhé.');
-    if (isLeaderMode && !leaderOk) throw new Error('Nhiệm vụ này nhóm trưởng nộp. Bấm tên nhóm trưởng 👑 ở trên.');
-    const answer = task.type === 'quiz' ? { choices } : task.type === 'short_answer' ? { text } : task.type === 'practice' ? { checked, note } : { image: img, note };
-    if (task.type === 'quiz' && choices.some((x) => x === null) && !confirm('Còn câu chưa chọn. Nộp luôn?')) return;
-    if (task.type === 'photo' && !img) throw new Error('Em chụp ảnh trước nhé.');
-    const r = await submitWithQueue('/api/me/submit', { task_id: task.id, answer, tagged_ids: [...tagged], student_id: meId, client_id: uid() });
-    if (r.queued) { toast('📡 Chưa gửi được: bài đã lưu trên máy, sẽ tự gửi lại'); return; }
-    setResult(r.data);
-    if (r.data.status === 'graded') toast(`🎉 +${r.data.score} điểm`);
-    else toast('📨 Đã nộp, chờ thầy/cô chấm');
-    onDone();
+  if (viec && (meId || viec.scoring_mode === 'group_equal')) {
+    const quaGoc = !song && (s.status === 'ended' ? 'Buổi học đã kết thúc. Em nộp bài này ngay nhé.' : 'Nhóm em đã sang góc mới. Em nộp bài này rồi sang góc mới nhé.');
+    return <div className="play">
+      <LamBai key={`${viec.id}:${meId}`} ses={s.id} task={viec} group={g} meId={meId} shared={shared} thongBao={quaGoc || undefined} dongHo={dongHo} thu={thu}
+        tiep={song && meId ? tiep : null} banKe={song && g ? banTiep(viec, g.members, meId, (id) => choGui(viec, id)) : null}
+        onClose={dongViec} onDone={reload} onGiao={(id, t) => doiBan(id, t || viec.id)} onHoi={() => setGop('cu')} />
+      {chung}
+    </div>;
   }
 
+  const chonBan = shared && g && s.status === 'running' && (nhom || !meId);
+  const lam = s.status === 'running' && data.station && !chonBan;
+  const xongHet = lam && !tiep, banCon = xongHet && shared ? data.tasks.map((t: any) => banTiep(t, g.members, meId, (id) => choGui(t, id))).find(Boolean) : null;
   return (
-    <div className="task-body">
-      <p className="scoring-hint">{SCORING_LABEL[task.scoring_mode].hint}</p>
-      {task.type === 'quiz' && (c.questions || []).map((q: any, i: number) => (
-        <div key={i} className="question">
-          <p><b>Câu {i + 1}.</b> {q.q}</p>
-          <div className="options">
-            {q.options.map((o: string, oi: number) => {
-              const d = result?.result?.detail?.[i];
-              const cls = d ? (choices[i] === oi ? (d.correct ? 'right' : 'wrong') : '') : choices[i] === oi ? 'on' : '';
-              return <button key={oi} className={`opt ${cls}`} disabled={!!result} onClick={() => setChoices(choices.map((x, k) => (k === i ? oi : x)))}><b>{'ABCDE'[oi]}</b> {o}</button>;
-            })}
-          </div>
+    <div className="play"><div className="hs-man">
+      <header className="hs-dau"><div className="hs-khung row">
+        {shared && me && s.status === 'running' && !chonBan
+          ? <button type="button" className="hs-toi" onClick={() => setNhom(true)}><span className="hs-mat">{g.emoji}</span><span><b>{ten(me.name)} đang làm</b><small>Đổi bạn</small></span></button>
+          : <div className="hs-toi"><span className="hs-mat">{g?.emoji || '🦉'}</span><span><b>{shared ? g?.name || s.title : data.me ? `Chào ${ten(data.me.name)}!` : s.title}</b>{!shared && g && <small>{g.name}</small>}</span></div>}
+        <span className="spacer" />{dongHo}
+        <button type="button" className="hs-tron" onClick={() => go('/hs/ho-so')} aria-label="Điểm và huy hiệu của em">🏅</button>
+      </div>{thu}</header>
+
+      <main className="hs-khung hs-than">
+        {!online && <p className="hs-bao">📡 Mất mạng rồi. Em cứ làm tiếp, máy vẫn giữ bài.</p>}
+        {online && queueSize() > 0 && <p className="hs-bao">⏳ Máy đang gửi {queueSize()} bài…</p>}
+        {failed.length > 0 && <div className="hs-the hs-loi" role="alert">
+          <p>⚠️ Có {failed.length} bài chưa gửi được: {failed[0].failed} Bài vẫn còn trên máy, em báo thầy cô nhé.</p>
+          <div className="row wrap"><Btn className="hs-phu" onClick={async () => { await retryFailed(); await reload(); }}>Gửi lại</Btn><button type="button" className="link" onClick={() => setGop('bo')}>Bỏ bài này</button></div>
+        </div>}
+        {doDang.map((n) => <div key={n.task.id} className="hs-the hs-nhac">
+          <p>✏️ Bài <b>{n.task.title}</b> {n.chu === meId && me ? `của ${ten(me.name)}` : 'của nhóm'} đang làm dở, chưa nộp.</p>
+          <button type="button" className="btn hs-phu" onClick={() => moViec(n.task.id)}>Mở ra nộp</button></div>)}
+
+        {s.status === 'ended' && <div className="hs-khen"><div className="hs-cu">🏁</div><h1>Buổi học kết thúc rồi!</h1><p>Cảm ơn các em đã cố gắng.</p><Btn className="hs-chinh" onClick={() => go('/hs/ho-so')}>Xem điểm của em</Btn></div>}
+        {(s.status === 'lobby' || s.status === 'draft') && <div className="hs-khen"><div className="hs-cu bounce">🦉</div><h1>Chờ thầy cô bắt đầu nhé!</h1>{g && <p>Em ở <b>{g.emoji} {g.name}</b></p>}</div>}
+        {s.status === 'running' && !g && <div className="hs-khen"><div className="hs-cu bounce">🦉</div><h1>Thầy cô đang xếp nhóm cho em…</h1></div>}
+        {data.finished_all && !chonBan && <div className="hs-khen"><div className="hs-cu">🎉</div><h1>Nhóm em đã đi hết các góc!</h1><p>Các em chờ thầy cô nhé.</p></div>}
+
+        {chonBan && <><h1>Bạn nào làm bài?</h1><div className="hs-ds hs-ban">{g.members.map((m: any) => (
+          <Btn key={m.id} className={`hs-chon ${m.id === meId ? 'on' : ''}`} onClick={() => doiBan(m.id)}><b>{m.role === 'leader' ? '👑' : m.role === 'secretary' ? '📝' : ten(m.name)[0]}</b><span className="grow">{m.name}</span>{conDo(m.id) && <small>còn bài dở</small>}</Btn>
+        ))}</div></>}
+
+        {lam && <>
+          <div className="hs-goc"><span aria-hidden>{data.station.emoji}</span><div><small>Góc thứ {data.station.nth} trong {s.station_count} góc</small><h1>{data.station.name}</h1></div></div>
+          <div className="hs-chang" aria-hidden>{Array.from({ length: s.station_count }, (_, i) => <i key={i} className={i < data.station.nth ? 'on' : ''} />)}</div>
+          {data.station.description && <div className="hs-the"><p className="hs-huong">{data.station.description}</p></div>}
+          <div className="hs-ds">{ds.map(({ t, tt: x }: any) => {
+            const d = meId ? t.results[meId] : null, nay = tiep?.id === t.id;
+            return <button key={t.id} type="button" className={`hs-viec ${x} ${nay ? 'nay' : ''}`} onClick={() => moViec(t.id)}>
+              <span className="hs-so" aria-hidden>{x === 'xong' ? '✓' : x === 'cho-cham' || x === 'cho-gui' ? '⏳' : HINH[t.type]}</span>
+              <span className="grow"><b>{t.title}</b><small>{x === 'xong' && d ? `Xong rồi, được ${soDep(d.score)}/${soDep(d.max)} điểm` : LOI[x as keyof typeof LOI] || CACH_LAM[t.scoring_mode]}</small></span>
+              {nay && <span className="hs-tag">Làm việc này</span>}</button>;
+          })}</div>
+          {!data.tasks.length && <p className="hs-nho">Góc này chưa có việc. Em làm theo lời thầy cô nhé.</p>}
+          {xongHet && data.tasks.length > 0 && <p className="hs-bao">🎉 {me ? ten(me.name) : 'Em'} làm xong hết việc ở góc này rồi!</p>}
+        </>}
+      </main>
+
+      {g && s.status === 'running' && <footer className="hs-cuoi"><div className="hs-khung hs-cot">
+        {lam && tiep && <button type="button" className="btn hs-chinh" onClick={() => moViec(tiep.id)}>{ds.some((x: any) => x.tt !== 'chua') ? 'Làm tiếp' : 'Bắt đầu làm'}</button>}
+        {lam && !tiep && banCon && <Btn className="hs-chinh" onClick={() => doiBan(banCon.id)}>Đưa máy cho {ten(banCon.name)}</Btn>}
+        {chonBan && meId && <button type="button" className="btn hs-phu" onClick={() => setNhom(false)}>Không đổi bạn</button>}
+        <div className="row">
+          {lam && meId && <button type="button" className="btn hs-phu grow" onClick={() => setGop('cu')}>🦉 Hỏi Cú</button>}
+          <button type="button" className={`btn hs-phu grow ${g.help ? 'dang' : ''}`} onClick={() => setGop('thay')}>{g.help ? '🙋 Đã gọi thầy cô' : '🙋 Gọi thầy cô'}</button>
         </div>
-      ))}
-      {task.type === 'short_answer' && <>
-        <p className="prompt">{c.prompt}</p>
-        <textarea rows={5} value={text} onChange={(e) => setText(e.target.value)} placeholder="Em viết câu trả lời ở đây…" />
-        <small className="muted">{text.trim().split(/\s+/).filter(Boolean).length} chữ</small>
-      </>}
-      {task.type === 'practice' && <>
-        {c.prompt && <p className="prompt">{c.prompt}</p>}
-        {(c.steps || []).map((st: string, i: number) => (
-          <label key={i} className="step"><input type="checkbox" checked={checked[i]} onChange={() => setChecked(checked.map((x, k) => (k === i ? !x : x)))} /> {st}</label>
-        ))}
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ghi chú (không bắt buộc)" />
-      </>}
-      {task.type === 'photo' && <>
-        <p className="prompt">{c.prompt}</p>
-        <label className="btn soft file-btn">📷 Chụp / chọn ảnh
-          <input type="file" accept="image/*" capture="environment" hidden onChange={async (e) => { const f = e.target.files?.[0]; if (f) setImg(await compressImage(f)); }} />
-        </label>
-        {img && <img src={img} alt="Ảnh sẽ nộp" className="sub-img" />}
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ghi chú (không bắt buộc)" />
-      </>}
-
-      {isLeaderMode && group && (
-        <div className="tagger">
-          <p>👑 Nộp bài này cho bạn nào đã làm?</p>
-          <div className="row wrap">{group.members.map((m: any) => (
-            <label key={m.id} className={`chip ${tagged.has(m.id) ? 'on' : ''}`}><input type="checkbox" checked={tagged.has(m.id)} onChange={() => { const n = new Set(tagged); n.has(m.id) ? n.delete(m.id) : n.add(m.id); setTagged(n); }} />{first(m.name)}</label>
-          ))}</div>
-        </div>
-      )}
-
-      {result?.status === 'graded' && task.type === 'quiz' && <p className="result">Đúng {result.result.correct}/{result.result.total} câu · +{result.score} điểm {result.result.correct === result.result.total ? '🌟' : '— em có thể làm lại để cải thiện'}</p>}
-      {latest?.status === 'graded' && task.type !== 'quiz' && (
-        <p className="result">✅ Thầy/cô đã chấm: <b>{latest.score}/{task.points}</b>{latest.feedback && <> — 💬 {latest.feedback}</>}</p>
-      )}
-      {latest?.status === 'pending' && (
-        <p className="result">📨 Đã nộp, chờ thầy/cô chấm.{latest.feedback && <> 🤖 Bot nhận xét: {latest.feedback}</>}</p>
-      )}
-      {result?.status === 'pending' && !latest && <p className="result">📨 Đã nộp. Thầy/cô sẽ chấm sau.</p>}
-
-      <div className="row wrap">
-        {result && task.type === 'quiz'
-          ? <Btn kind="soft" onClick={() => { setResult(null); setChoices(choices.map(() => null)); }}>🔁 Làm lại</Btn>
-          : <Btn kind="big" onClick={submit}>
-            {task.scoring_mode === 'individual' ? `✅ Nộp bài${shared && me ? ` cho ${first(me.name)}` : ''}`
-              : task.scoring_mode === 'group_equal' ? '✅ Nộp cho cả nhóm'
-              : `✅ Nộp cho: ${group?.members.filter((m: any) => tagged.has(m.id)).map((m: any) => first(m.name)).join(', ') || '…'}`}
-          </Btn>}
-      </div>
-    </div>
-  );
-}
-
-function Chat({ stationId, studentId, studentName }: { stationId: string; studentId: string | null; studentName?: string }) {
-  const { data, setData } = useLoad(() => (studentId ? api(`/api/me/chat?station_id=${stationId}`, { as: 's' }) : Promise.resolve({ chats: [] })), [stationId, studentId]);
-  const [msg, setMsg] = useState('');
-  const [busy, setBusy] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { box.current?.scrollTo(0, box.current.scrollHeight); }, [data]);
-  const chats = data?.chats || [];
-  async function send() {
-    const m = msg.trim();
-    if (!m || busy) return;
-    setBusy(true); setMsg('');
-    setData({ chats: [...chats, { id: 'tmp', role: 'student', content: m }] });
-    try {
-      const r = await api('/api/me/chat', { as: 's', body: { station_id: stationId, message: m } });
-      setData({ chats: [...chats, { id: 'a' + Date.now(), role: 'student', content: m }, { id: 'b' + Date.now(), role: 'bot', content: r.text }] });
-    } catch (e: any) { toast(e.message, 'err'); setData({ chats }); setMsg(m); }
-    finally { setBusy(false); }
-  }
-  return (
-    <section className="chat">
-      <h3>🤖 Hỏi trợ giảng {studentName ? <small>(đang hỏi: {first(studentName)})</small> : null}</h3>
-      {!studentId ? <p className="muted">Bấm tên em ở trên để hỏi bot nhé.</p> : <>
-        <div className="chat-box" ref={box}>
-          {!chats.length && <div className="bubble bot">Chào em! Mình là trợ giảng của góc này. Em cần gợi ý thì hỏi mình nhé 😊</div>}
-          {chats.map((c: any) => <div key={c.id} className={`bubble ${c.role}`}>{c.content}</div>)}
-          {busy && <div className="bubble bot typing">…</div>}
-        </div>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); void send(); }}>
-          <input className="grow" value={msg} maxLength={500} onChange={(e) => setMsg(e.target.value)} placeholder="Em hỏi bot ở đây…" />
-          <button className="btn primary" type="submit" disabled={busy || !msg.trim()}>Gửi</button>
-          <button className="btn soft" type="button" disabled={busy} onClick={() => { setMsg('Cho em xin gợi ý'); }}>💡</button>
-        </form>
-      </>}
-    </section>
-  );
-}
-
-function HelpModal({ onClose }: { onClose: () => void }) {
-  const [t, setT] = useState('');
-  const quick = ['Nhóm em chưa hiểu nhiệm vụ', 'Máy bị lỗi', 'Nhóm em xong rồi ạ', 'Nhóm em cần thêm thời gian'];
-  return (
-    <Modal title="🙋 Nhắn thầy/cô" onClose={onClose}>
-      <div className="row wrap">{quick.map((q) => <button key={q} className={`chip ${t === q ? 'on' : ''}`} onClick={() => setT(q)}>{q}</button>)}</div>
-      <textarea rows={3} value={t} onChange={(e) => setT(e.target.value)} placeholder="Hoặc em tự viết…" />
-      <Btn kind="big" onClick={async () => { if (t.trim()) await api('/api/me/message', { as: 's', body: { content: t } }); else await api('/api/me/help', { as: 's', body: {} }); toast('Đã báo thầy/cô'); onClose(); }}>Gửi</Btn>
-    </Modal>
+      </div></footer>}
+      {chung}
+    </div></div>
   );
 }

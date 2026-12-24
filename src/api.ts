@@ -59,6 +59,8 @@ const writeQ = (q: Queued[]): boolean => {
   try { s.setItem(QKEY, JSON.stringify(q)); return true; } catch { return false; }
 };
 export const queueSize = () => readQ().filter((x) => !x.failed).length;
+/** Bài của nhiệm vụ này còn nằm trên máy chờ gửi. `sid` trống = của bất kì bạn nào (việc nhóm). */
+export const isQueued = (taskId: string, sid?: string | null) => readQ().some((x) => !x.failed && x.body?.task_id === taskId && (!sid || x.body.student_id === sid));
 export const failedQueue = () => readQ().filter((x) => x.failed);
 export const retryFailed = () => { writeQ(readQ().map((x) => ({ ...x, failed: undefined, tries: 0 }))); return flushQueue(); };
 export const dropFailed = () => { writeQ(readQ().filter((x) => !x.failed)); };

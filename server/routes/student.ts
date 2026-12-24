@@ -127,13 +127,13 @@ export function studentRoutes(r: Router) {
         has_leader: a.members.some((m: any) => m.role !== 'member'),
         members: a.members.map((m: any) => ({ id: m.id, name: m.display_name, role: m.role, xp: m.total_xp })),
       } : null,
-      station: station ? { ...station, index: idx! + 1 } : null,
+      station: station ? { ...station, index: idx! + 1, nth: Math.max(0, round + a.group!.extra_offset) + 1 } : null,
       finished_all: s.status === 'running' && !!a.group && idx === null,
       tasks: tasks.map((t) => ({
         id: t.id, title: t.title, type: t.type, points: t.points, scoring_mode: t.scoring_mode,
         content: publicContent(t.type, t.content),
         results: Object.fromEntries(entries.filter((e) => e.task_id === t.id).map((e) => [e.student_id, { score: Number(e.score), max: Number(e.max_score), source: e.source }])),
-        submissions: subs.filter((x) => x.task_id === t.id).slice(0, 5).map((x) => ({ id: x.id, for: x.submitted_for, status: x.status, score: x.score === null ? null : Number(x.score), feedback: x.feedback })),
+        submissions: subs.filter((x) => x.task_id === t.id).slice(0, 40).map((x) => ({ id: x.id, for: x.submitted_for, status: x.status, score: x.score === null ? null : Number(x.score), feedback: x.feedback })),
       })),
       messages: messages.reverse(),
     };
