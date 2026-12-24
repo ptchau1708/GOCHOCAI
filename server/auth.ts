@@ -66,13 +66,13 @@ export async function requireSessionTeacher(teacherId: string, sessionId: string
     where s.id = ${sessionId}
       and (s.teacher_id = ${teacherId}
            or exists (select 1 from session_collaborators c where c.session_id = s.id and c.teacher_id = ${teacherId}))`;
-  if (!row) throw new HttpError(403, 'Thầy/cô không có quyền với phiên này.');
+  if (!row) throw new HttpError(403, 'Thầy/cô không có quyền với bài này.');
 }
 
 export async function requireSessionOwner(teacherId: string, sessionId: string) {
   const db = sql();
   const [row] = await db`select id from sessions where id = ${sessionId} and teacher_id = ${teacherId}`;
-  if (!row) throw new HttpError(403, 'Chỉ thầy/cô tạo phiên mới làm được việc này.');
+  if (!row) throw new HttpError(403, 'Chỉ thầy/cô tạo bài này mới làm được việc này.');
 }
 
 export const randomDigits = (n: number) => Array.from({ length: n }, () => randomInt(10)).join('');

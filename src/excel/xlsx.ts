@@ -7,7 +7,8 @@ export interface Trang { ten: string; dong: OVao[][]; rong: number[]; dongTieuDe
 
 const KIEU: Kieu[] = ['chu', 'so', 'phanTram', 'ngay', 'tieuDe', 'dam', 'mo', 'dung', 'sai', 'cho', 'giua'];
 // XML 1.0 cấm các kí tự điều khiển và nửa cặp thay thế: có một kí tự là Excel báo tệp hỏng
-const x = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Duyệt theo cặp thay vì dùng (?<!…): Safari trước 16.4 không hiểu kiểu viết đó và báo lỗi khi tải tệp
+const x = (s: string) => s.replace(/[\ud800-\udbff][\udc00-\udfff]|[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff\ud800-\udfff]/g, (m) => (m.length === 2 ? m : '')).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 export const cot = (i: number): string => (i >= 26 ? cot(Math.floor(i / 26) - 1) : '') + String.fromCharCode(65 + (i % 26));
 /** Ngày giờ theo đồng hồ của máy → số ngày của Excel */
 export const ngayExcel = (d: Date) => (d.getTime() - d.getTimezoneOffset() * 60000) / 86400000 + 25569;

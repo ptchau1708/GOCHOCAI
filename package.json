@@ -15,6 +15,7 @@
     "test:hocsinh": "tsx tests/hoc-sinh.ts",
     "test:lop": "tsx tests/lop.ts",
     "test:soanbai": "tsx tests/soan-bai.ts",
+    "test:baocao": "tsx tests/bao-cao.ts",
     "test:qr": "tsx tests/qr.ts",
     "test:ketnoi": "tsx tests/ket-noi.ts",
     "test:word": "tsx tests/word.ts",

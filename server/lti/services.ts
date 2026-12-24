@@ -52,19 +52,19 @@ async function requestToken(reg: Registration, wantXapi: boolean, key: string): 
 export async function buildDeepLinkResponse(ticket: string, teacherId: string, sessionIds: string[]) {
   const db = sql();
   const [t] = await db`select payload from lti_tickets where ticket = ${ticket} and state = 'deeplink' and used = false and created_at > now() - interval '1 hour'`;
-  if (!t || t.payload.teacher_id !== teacherId) throw new HttpError(400, 'Phiên chọn bài đã hết hạn. Thầy/cô mở lại “Chọn bài trong app” nhé.');
+  if (!t || t.payload.teacher_id !== teacherId) throw new HttpError(400, 'Lượt chọn bài đã hết hạn. Thầy/cô mở lại “Chọn bài trong app” nhé.');
   const s = t.payload.settings;
-  if (!sessionIds.length) throw new HttpError(400, 'Chưa chọn phiên nào.');
+  if (!sessionIds.length) throw new HttpError(400, 'Chưa chọn bài nào.');
   if (!s.accept_multiple && sessionIds.length > 1) throw new HttpError(400, 'Nền tảng chỉ nhận 1 bài mỗi lần.');
   const rows = await db`
     select s.id, s.title, s.subject, s.class_id, coalesce(sum(t.points), 0)::int pts
     from sessions s left join stations st on st.session_id = s.id left join tasks t on t.station_id = st.id
     where s.id in ${db(sessionIds)} and s.teacher_id = ${teacherId}
     group by s.id order by s.created_at`;
-  if (!rows.length) throw new HttpError(400, 'Không tìm thấy phiên đã chọn.');
+  if (!rows.length) throw new HttpError(400, 'Không tìm thấy bài đã chọn.');
   // Vé chỉ dùng 1 lần: giữ vé trước khi tạo bản sao, để bấm hai lần không sinh phiên thừa
   const [mine] = await db`update lti_tickets set used = true where ticket = ${ticket} and used = false returning ticket`;
-  if (!mine) throw new HttpError(400, 'Phiên chọn bài đã hết hạn. Thầy/cô mở lại “Chọn bài trong app” nhé.');
+  if (!mine) throw new HttpError(400, 'Lượt chọn bài đã hết hạn. Thầy/cô mở lại “Chọn bài trong app” nhé.');
   const cls = t.payload.class_id as string | null;
   if (cls) for (const r of rows) {
     if (r.class_id === cls) continue;
@@ -90,7 +90,7 @@ export async function buildDeepLinkResponse(ticket: string, teacherId: string, s
     'https://purl.imsglobal.org/spec/lti/claim/version': '1.3.0',
     'https://purl.imsglobal.org/spec/lti/claim/deployment_id': t.payload.deployment_id,
     ...(s.data ? { 'https://purl.imsglobal.org/spec/lti-dl/claim/data': s.data } : {}),
-    'https://purl.imsglobal.org/spec/lti-dl/claim/msg': `Đã chọn ${items.length} phiên GócHọc`,
+    'https://purl.imsglobal.org/spec/lti-dl/claim/msg': `Đã chọn ${items.length} bài GócHọc`,
     'https://purl.imsglobal.org/spec/lti-dl/claim/content_items': items,
   })
     .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })

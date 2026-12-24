@@ -411,7 +411,7 @@ export function teacherRoutes(r: Router) {
     if (!content) throw bad('Tin nhắn trống.');
     if (body.group_id) {
       const [g] = await sql()`select 1 from groups where id = ${String(body.group_id)} and session_id = ${params.id}`;
-      if (!g) throw notFound('Không tìm thấy nhóm trong phiên này.');
+      if (!g) throw notFound('Không tìm thấy nhóm trong bài này.');
     }
     const [t] = await sql()`select full_name from teachers where id = ${tid}`;
     await sql()`insert into messages (session_id, group_id, from_teacher, sender_name, content) values (${params.id}, ${body.group_id || null}, true, ${t.full_name}, ${content})`;
@@ -432,13 +432,14 @@ export function teacherRoutes(r: Router) {
   });
 
   // ── Chấm bài ────────────────────────────────────────────────
+  // Ảnh không gửi kèm: cả lớp nộp ảnh thì một lượt trả lời sẽ vượt mức 4,5 MB của Vercel. Trang chấm tải từng ảnh khi cuộn tới.
   r.get('/api/teacher/sessions/:id/submissions', async ({ req, params, query }) => {
     const tid = await requireTeacher(req);
     await requireSessionTeacher(tid, params.id);
     const db = sql();
     const pendingOnly = query.get('status') === 'pending';
     const rows = await db`
-      select sb.id, sb.task_id, sb.group_id, sb.submitted_for, sb.answer, sb.score, sb.max_score, sb.status, sb.ai_suggestion, sb.feedback, sb.created_at,
+      select sb.id, sb.task_id, sb.group_id, sb.submitted_for, sb.answer - 'image' as answer, (sb.answer ? 'image') as has_image, sb.score, sb.max_score, sb.status, sb.ai_suggestion, sb.feedback, sb.created_at,
              t.title task_title, t.type, t.scoring_mode, t.content, st.name station_name, g.name group_name,
              (select display_name from students where id = sb.submitted_by) submitted_by_name,
              (select coalesce(json_agg(display_name order by display_name), '[]') from students where id = any(sb.submitted_for)) for_names
@@ -545,14 +546,14 @@ export function teacherRoutes(r: Router) {
     const tid = await requireTeacher(req);
     if (body.mode !== 'media' && body.mode !== 'all') throw bad('Chọn cách dọn dữ liệu.');
     const ids = [...new Set((Array.isArray(body.session_ids) ? body.session_ids : []).map(String).filter(isUuid))] as string[];
-    if (!ids.length || ids.length > 200) throw bad('Chọn từ 1 đến 200 phiên cần dọn.');
+    if (!ids.length || ids.length > 200) throw bad('Chọn từ 1 đến 200 bài cần dọn.');
     const db = sql(), t0 = Date.now(), before = await schemaBytes();
     // 'read write': khi kho đầy, Supabase khoá ghi; dọn vẫn phải chạy được
     const done = await db.begin('read write', async (tx: any) => {
       const own = await tx`
         select s.id, exists (select 1 from lti_outbox o where o.session_id = s.id and o.sent_at is null and o.attempts < 8) unsent
         from sessions s where s.id in ${tx(ids)} and s.teacher_id = ${tid} and s.status = 'ended' for update of s`;
-      if (own.length !== ids.length) throw bad('Có phiên không còn, chưa kết thúc hoặc không phải của thầy/cô. Thầy/cô mở lại danh sách rồi chọn lại nhé.');
+      if (own.length !== ids.length) throw bad('Có bài không còn, chưa kết thúc hoặc không phải của thầy/cô. Thầy/cô mở lại danh sách rồi chọn lại nhé.');
       const ok: string[] = own.filter((s: any) => body.mode === 'media' || !s.unsent).map((s: any) => s.id), skipped = own.length - ok.length;
       if (!ok.length) return { sessions: 0, skipped, images: 0, messages: 0 };
       if (body.mode === 'all') { await tx`delete from sessions where id in ${tx(ok)}`; return { sessions: ok.length, skipped, images: 0, messages: 0 }; }

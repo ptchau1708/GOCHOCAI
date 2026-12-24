@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api';
 import { Btn, Loading, Modal, SCORING_LABEL, toast, useLoad } from '../ui';
+import { AnhBai } from './AnhBai';
 import { mucDiem } from './lop';
 
 const KHEN = ['Em làm tốt lắm!', 'Em viết thêm ý nữa nhé.', 'Em xem lại đề bài nhé.'];
@@ -27,10 +28,10 @@ function GradeItem({ sb, onDone }: { sb: any; onDone: () => void }) {
       <div className="row between wrap"><b>{sb.for_names.join(', ')}</b><span className="badge">{SCORING_LABEL[sb.scoring_mode].icon} {sb.group_name}</span></div>
       <p className="muted">{sb.station_name} · {sb.task_title}{sb.for_names.length > 1 && sb.submitted_by_name ? ` · ${sb.submitted_by_name} nộp` : ''}</p>
       {sb.answer?.text && <blockquote>{sb.answer.text}</blockquote>}
-      {sb.answer?.image && <img src={sb.answer.image} alt="Ảnh bài làm của học sinh" className="sub-img" />}
+      {sb.has_image && <AnhBai id={sb.id} />}
       {sb.answer?.image_deleted && <p className="muted">🗑️ Ảnh đã được xoá khi dọn dữ liệu cũ.</p>}
       {sb.answer?.checked && <p>Đã làm {sb.answer.checked.filter(Boolean).length}/{(sb.content.steps || []).length} bước {sb.answer.note && `— “${sb.answer.note}”`}</p>}
-      {sb.answer?.note && (sb.answer?.image || sb.answer?.image_deleted) && <p>Lời của em: {sb.answer.note}</p>}
+      {sb.answer?.note && (sb.has_image || sb.answer?.image_deleted) && <p>Lời của em: {sb.answer.note}</p>}
       {sb.ai_suggestion && <p className="info">🦉 Cú gợi ý: <b>{sb.ai_suggestion.score}/{sb.max_score}</b>. {sb.ai_suggestion.feedback}</p>}
       <div className="row wrap" role="group" aria-label="Chọn điểm">
         {mucDiem(Number(sb.max_score)).map((d) => <button key={d} type="button" className={`chip lop-diem ${Number(score) === d && score !== '' ? 'on' : ''}`} aria-pressed={score !== '' && Number(score) === d} onClick={() => setScore(String(d))}>{String(d).replace('.', ',')}</button>)}

@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Btn, Countdown, ErrorBox, Hoi, Loading, Modal, go, toast, useLoad } from '../ui';
+import { Btn, Countdown, ErrorPage, Hoi, Loading, Modal, go, toast, useLoad } from '../ui';
 import { Grading } from './ChamBai';
 import { ChieuMa } from './ChieuMa';
 import { ChuanBi, DoiBan } from './ChuanBi';
 import { choBaoLau, chuaCoNhom, loiGoi, nhomDangDo, xepNhom } from './lop';
 import { TeacherShell } from './TeacherHome';
+import { TheNhom, dau } from './TheNhom';
 
 type Mo = { k: 'chieu' | 'cham' | 'tin' | 'them' | 'oe' | 'chuyen' | 'ket' } | { k: 'cu'; nhom: string | null } | { k: 'nhan'; id: string | null; name: string } | { k: 'nhom'; id: string } | { k: 'dat-lai'; id: string } | { k: 'em'; em: any };
 const TT: Record<string, string> = { draft: 'Chưa mở lớp', lobby: 'Đang chờ các em vào', ended: 'Đã kết thúc' };
@@ -13,7 +14,7 @@ const TT: Record<string, string> = { draft: 'Chưa mở lớp', lobby: 'Đang ch
 export function LiveClass({ id }: { id: string }) {
   const { data, error, reload } = useLoad(() => api(`/api/teacher/sessions/${id}/live`, { as: 't' }), [id], 4000);
   const [mo, setMo] = useState<Mo | null>(null);
-  if (error && !data) return <div className="page"><ErrorBox text={error} onRetry={reload} /></div>;
+  if (error && !data) return <ErrorPage text={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const s = data.session, groups: any[] = data.groups, shared = s.device_mode === 'shared', dangHoc = s.status === 'running';
   const dong = () => setMo(null);
@@ -54,18 +55,11 @@ export function LiveClass({ id }: { id: string }) {
         </div>
         {le.length > 0 && <section className="card lop-le"><b>Chưa có nhóm:</b> {le.map((r: any) => <button key={r.id} type="button" className="chip" onClick={() => setMo({ k: 'em', em: { id: r.id, name: r.display_name } })}>{r.display_name}</button>)}<small>Em nào đến muộn thì chạm vào tên để xếp nhóm.</small></section>}
         <div className="lop-luoi">{xepNhom(groups).map((g) => {
-          const st = data.stations.find((x: any) => x.id === g.station_id), loi = loiGoi(g, data.messages), cam = shared && g.members.find((m: any) => m.id === g.active_student_id);
-          return (
-            <section key={g.id} className={`card lop-nhom ${g.help ? 'can' : ''}`} aria-label={g.name}>
-              {g.help && <div className="lop-goi"><b>🙋 Cần giúp, {choBaoLau(g.help_at, s.server_now)}</b>{loi && <p>“{loi}”</p>}
-                <div className="row"><Btn kind="primary" onClick={async () => { await api(`/api/teacher/groups/${g.id}/clear-help`, { as: 't', body: {} }); await reload(); }}>Đã giúp xong</Btn><Btn kind="ghost" onClick={() => setMo({ k: 'nhan', id: g.id, name: g.name })}>Nhắn lại</Btn></div></div>}
-              <header><span className="lop-mat" aria-hidden>{g.emoji}</span><div className="grow"><h3>{g.name}</h3><small>{g.finished_all ? '🎉 Đã đi hết các góc' : st ? `${st.emoji} ${st.name}` : ''}</small></div></header>
-              {!g.finished_all && g.progress.total > 0 && <div className="lop-viec"><span className="lop-cham" aria-hidden>{Array.from({ length: g.progress.total }, (_, i) => <i key={i} className={i < g.progress.done ? 'on' : ''} />)}</span>{g.progress.done >= g.progress.total ? <b>Xong hết việc</b> : <span>Xong {g.progress.done}/{g.progress.total} việc</span>}</div>}
-              <p className="lop-ds">{g.members.map((m: any) => m.name.split(' ').pop()).join(', ')}</p>
-              {shared && g.active_student_id && <p className="lop-cam">📱 {cam ? `${cam.name} đang cầm máy` : 'Nhóm đang chọn bạn cầm máy'}</p>}
-              {shared && !g.active_student_id && <p className="lop-cam">⚠️ Nhóm chưa vào máy</p>}
-              <Btn kind="ghost" onClick={() => setMo({ k: 'nhom', id: g.id })}>Xem nhóm</Btn>
-            </section>);
+          const loi = loiGoi(g, data.messages);
+          return <TheNhom key={g.id} g={g} tram={data.stations.find((x: any) => x.id === g.station_id)} shared={shared}
+            goi={<div className="lop-goi"><b>🙋 Cần giúp, {choBaoLau(g.help_at, s.server_now)}</b>{loi && <p>“{loi}”</p>}
+              <div className="row"><Btn kind="primary" onClick={async () => { await api(`/api/teacher/groups/${g.id}/clear-help`, { as: 't', body: {} }); await reload(); }}>Đã giúp xong</Btn><Btn kind="ghost" onClick={() => setMo({ k: 'nhan', id: g.id, name: g.name })}>Nhắn lại</Btn></div></div>}
+            nut={<Btn kind="ghost" onClick={() => setMo({ k: 'nhom', id: g.id })}>Xem nhóm</Btn>} />;
         })}</div>
       </>}
 
@@ -94,7 +88,7 @@ export function LiveClass({ id }: { id: string }) {
 
       {mo?.k === 'nhom' && nhom && <Modal title={`${nhom.emoji} ${nhom.name}`} onClose={dong}>
         <p className="muted">Chạm vào tên để đổi nhóm hoặc vai trò.</p>
-        <div className="lop-hang">{nhom.members.map((m: any) => <button key={m.id} type="button" onClick={() => setMo({ k: 'em', em: m })}><span className="grow">{m.role === 'leader' ? '👑 ' : m.role === 'secretary' ? '📝 ' : ''}{m.name}{shared && m.id === nhom.active_student_id && <small> 📱 đang cầm máy</small>}</span><b>{String(Math.round(m.score * 10) / 10).replace('.', ',')} điểm</b></button>)}</div>
+        <div className="lop-hang">{nhom.members.map((m: any) => <button key={m.id} type="button" onClick={() => setMo({ k: 'em', em: m })}><span className="grow">{dau(m.role)}{m.name}{shared && m.id === nhom.active_student_id && <small> 📱 đang cầm máy</small>}</span><b>{String(Math.round(m.score * 10) / 10).replace('.', ',')} điểm</b></button>)}</div>
         <div className="lop-hang nut">
           <Btn kind="soft" onClick={() => setMo({ k: 'nhan', id: nhom.id, name: nhom.name })}>✉️ Nhắn nhóm này</Btn>
           <Btn kind="ghost" onClick={() => setMo({ k: 'cu', nhom: nhom.id })}>🦉 Xem nhóm hỏi Cú</Btn>

@@ -1,21 +1,23 @@
 import { useState } from 'react';
 import { api, setToken } from '../api';
-import { Btn, ErrorBox, Hoi, Loading, Modal, go, toast, useLoad } from '../ui';
+import { Btn, ErrorPage, Hoi, Loading, Modal, go, toast, useLoad } from '../ui';
 import { TaoTuWord } from './TaoTuWord';
 import { DonDuLieu } from './DonDuLieu';
 
 export const SUBJECTS = ['Tiếng Việt', 'Toán', 'Khoa học', 'Lịch sử và Địa lí', 'Đạo đức', 'Tin học', 'Công nghệ', 'Tiếng Anh', 'Âm nhạc', 'Mĩ thuật', 'Hoạt động trải nghiệm', 'Tự nhiên và Xã hội'];
 
-/** Khung chung các trang thầy cô. `onBack` để trang soạn bài kịp lưu trước khi rời; `giayIn` giữ kiểu chữ của bản in PDF. */
+/** Khung chung các trang thầy cô. `onBack` để trang soạn bài kịp lưu trước khi rời; `giayIn` giữ kiểu chữ của bản in PDF: chỉ thanh đầu trang theo kiểu chung. */
 export function TeacherShell({ title, back, onBack, children, right, giayIn }: { title: string; back?: string; onBack?: () => unknown; children: React.ReactNode; right?: React.ReactNode; giayIn?: boolean }) {
-  return (
-    <div className={`shell ${giayIn ? '' : 'lop'}`}>
+  const thanh = (
       <header className="topbar">
         {back !== undefined ? <button type="button" className="link" aria-label="Quay lại" onClick={() => (onBack ? onBack() : go(back))}>←</button> : <span className="logo">🦉</span>}
         <h1>{title}</h1>
         <div className="spacer" />
         {right}
-      </header>
+      </header>);
+  return (
+    <div className={`shell ${giayIn ? '' : 'lop'}`}>
+      {giayIn ? <div className="lop lop-thanh">{thanh}</div> : thanh}
       <main className="page">{children}</main>
     </div>
   );
@@ -29,7 +31,7 @@ export function TeacherHome() {
   const [xoa, setXoa] = useState<any>(null);
   const [tim, setTim] = useState('');
   const [het, setHet] = useState(false);
-  if (error) return <div className="lop"><div className="page"><ErrorBox text={error} onRetry={reload} /></div></div>;
+  if (error && !data) return <ErrorPage text={error} onRetry={reload} />;
   if (!data) return <Loading />;
   const { me, classes, sessions } = data, dong = () => setMo(null);
   const k = tim.trim().toLowerCase(), hop = (s: any) => !k || [s.title, s.subject, s.class_name].some((x) => String(x || '').toLowerCase().includes(k));

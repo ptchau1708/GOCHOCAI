@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { api } from '../api';
-import { Btn, ErrorBox, Loading, useLoad } from '../ui';
+import { Btn, ErrorPage, Loading, useLoad } from '../ui';
 
 // Thầy/cô bấm "Chọn bài trong app" ở OPEN-EDU → chọn phiên → app kí LtiDeepLinkingResponse và gửi về nền tảng
 export function DeepLinkPicker({ ticket }: { ticket: string }) {
@@ -8,14 +8,14 @@ export function DeepLinkPicker({ ticket }: { ticket: string }) {
   const [sel, setSel] = useState<Set<string>>(new Set());
   const form = useRef<HTMLFormElement>(null);
   const [resp, setResp] = useState<{ returnUrl: string; jwt: string } | null>(null);
-  if (error) return <div className="page"><ErrorBox text={error} /></div>;
+  if (error) return <ErrorPage text={error} />;
   if (!data) return <Loading />;
   const mine = data.sessions.filter((s: any) => !s.shared);
 
   return (
     <div className="lop"><div className="page narrow-page">
       <h2>📌 Chọn bài dạy GócHọc để giao cho lớp</h2>
-      <p className="muted">Mỗi bài dạy chọn sẽ thành một Trang học trên OPEN-EDU, có cột điểm riêng. HS bấm vào là vào đúng bài dạy, không cần mã.</p>
+      <p className="muted">Mỗi bài dạy chọn sẽ thành một Trang học trên OPEN-EDU, có cột điểm riêng. Các em bấm vào là vào đúng bài dạy, không cần mã.</p>
       {!mine.length && <div className="card">Thầy/cô chưa soạn bài dạy nào. <a href="#/gv" target="_blank">Mở GócHọc AI ở thẻ mới</a> để soạn, rồi quay lại bấm “Chọn bài trong app”.</div>}
       {mine.map((s: any) => (
         <label key={s.id} className={`card pick ${sel.has(s.id) ? 'on' : ''}`}>

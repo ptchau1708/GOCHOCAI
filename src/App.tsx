@@ -63,7 +63,7 @@ export default function App() {
     else if (parts[1] === 'lop' && parts[2]) page = needTeacher(<ClassPage id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'lop-hoc') page = needTeacher(<LiveClass id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'bao-cao') page = needTeacher(<Report id={parts[2]} />);
-    else if (parts[1] === 'phien' && parts[2] && parts[3] === 'pdf') page = needTeacher(<InKetQua id={parts[2]} />);
+    else if (parts[1] === 'phien' && parts[2] && parts[3] === 'pdf') page = needTeacher(<InKetQua id={parts[2]} em={parts[4]} />);
     else if (parts[1] === 'phien' && parts[2]) page = needTeacher(<SoanBai key={parts[2]} id={parts[2]} buocDau={({ 'thong-tin': 1, goc: 2, xem: 3 } as Record<string, number>)[parts[3]]} />);
     else if (parts[1] === 'chon-bai' && parts[2]) page = needTeacher(<DeepLinkPicker ticket={parts[2]} />);
     else if (parts[1] === 'lti') page = needTeacher(<LtiInfo />);

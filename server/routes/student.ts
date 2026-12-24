@@ -13,15 +13,15 @@ const str = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 // Ai đang thao tác: HS máy riêng, hoặc máy chung của nhóm (+ bạn đang được chọn ở Quick Switch trên chính máy đó)
 async function actor(req: any) {
   const p = await readPrincipal(req);
-  if (!p || (p.k !== 's' && p.k !== 'g')) throw new HttpError(401, 'Em vào lại lớp bằng mã phiên nhé.');
+  if (!p || (p.k !== 's' && p.k !== 'g')) throw new HttpError(401, 'Em vào lại lớp bằng mã 4 số nhé.');
   const db = sql();
   const [s] = await db`select * from sessions where id = ${p.ses}`;
-  if (!s) throw new HttpError(401, 'Phiên học không còn.');
+  if (!s) throw new HttpError(401, 'Buổi học này không còn.');
   let group: any = null;
   let studentId: string | null = null;
   if (p.k === 'g') {
     [group] = await db`select * from groups where id = ${p.grp} and session_id = ${s.id}`;
-    if (!group || group.device_token_ver !== p.v) throw new HttpError(401, 'Thầy/cô đã đặt lại máy của nhóm. Em vào lại bằng mã phiên nhé.');
+    if (!group || group.device_token_ver !== p.v) throw new HttpError(401, 'Thầy/cô đã đặt lại máy của nhóm. Em vào lại bằng mã 4 số nhé.');
   } else {
     studentId = p.sub;
     [group] = await db`select g.* from groups g join group_members gm on gm.group_id = g.id where g.session_id = ${s.id} and gm.student_id = ${p.sub}`;
@@ -50,11 +50,11 @@ export function studentRoutes(r: Router) {
   r.post('/api/join', async ({ req, body }) => {
     await guard(req, 'join', 40);
     const code = str(body.code, 4);
-    if (!/^\d{4}$/.test(code)) throw bad('Mã phiên gồm 4 chữ số.');
+    if (!/^\d{4}$/.test(code)) throw bad('Mã vào lớp gồm 4 chữ số.');
     const db = sql();
     const [s] = await db`select id, title, status, device_mode, class_id from sessions where join_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
     if (!s) await failed(req, 'join');
-    if (!s) throw notFound('Không tìm thấy phiên đang mở với mã này. Em hỏi lại thầy/cô nhé.');
+    if (!s) throw notFound('Không có lớp nào đang mở với mã này. Em hỏi lại thầy/cô nhé.');
     const groups = await db`select id, name, emoji from groups where session_id = ${s.id} order by created_at, start_offset, name, id`;
     const members = groups.length ? await db`
       select gm.group_id, st.id, st.display_name from group_members gm join students st on st.id = gm.student_id
@@ -69,7 +69,7 @@ export function studentRoutes(r: Router) {
     const code = str(body.code, 4);
     const db = sql();
     const [s] = await db`select id, device_mode from sessions where join_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
-    if (!s) throw notFound('Phiên đã đóng.');
+    if (!s) throw notFound('Lớp đã đóng.');
     if (s.device_mode === 'shared') {
       const [g] = await db`select id, device_token_ver from groups where id = ${str(body.group_id, 40)} and session_id = ${s.id}`;
       if (!g) throw notFound('Không tìm thấy nhóm.');
@@ -87,7 +87,7 @@ export function studentRoutes(r: Router) {
     const [m] = await db`
       select gm.student_id from group_members gm join groups g on g.id = gm.group_id
       where g.session_id = ${s.id} and gm.student_id = ${str(body.student_id, 40)}`;
-    if (!m) throw notFound('Không tìm thấy tên em trong phiên này.');
+    if (!m) throw notFound('Không tìm thấy tên em trong lớp này.');
     return { token: await issueToken({ k: 's', sub: m.student_id, ses: s.id }, 6) };
   });
 
@@ -160,7 +160,7 @@ export function studentRoutes(r: Router) {
     // Chỉ nộp khi đang học. Bài nộp từ hàng đợi mất mạng (có client_id) được nhận thêm 15 phút sau khi kết thúc.
     const s0 = a.session;
     const graceOk = s0.status === 'ended' && clientId && s0.ended_at && Date.now() - new Date(s0.ended_at).getTime() < 15 * 60_000;
-    if (s0.status !== 'running' && !graceOk) throw bad(s0.status === 'ended' ? 'Phiên đã kết thúc.' : 'Thầy/cô chưa bắt đầu phiên học.');
+    if (s0.status !== 'running' && !graceOk) throw bad(s0.status === 'ended' ? 'Buổi học đã kết thúc.' : 'Thầy/cô chưa bắt đầu buổi học.');
     if (clientId) {
       const [dup] = await db`select id, score, status from submissions where session_id = ${a.session.id} and client_id = ${clientId}`;
       if (dup) return { ok: true, duplicate: true, submission_id: dup.id, score: dup.score, status: dup.status };
@@ -328,7 +328,7 @@ export function studentRoutes(r: Router) {
     if (!/^\d{6}$/.test(code)) throw bad('Mã dự giờ gồm 6 chữ số.');
     const [s] = await sql()`select id from sessions where observer_code = ${code} and status in ('lobby','running') order by created_at desc limit 1`;
     if (!s) await failed(req, 'observe');
-    if (!s) throw notFound('Không có phiên đang mở với mã dự giờ này.');
+    if (!s) throw notFound('Không có lớp nào đang mở với mã dự giờ này.');
     return { token: await issueToken({ k: 'o', ses: s.id }, 4) };
   });
   r.get('/api/observe/live', async ({ req }) => {

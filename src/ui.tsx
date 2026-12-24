@@ -88,6 +88,11 @@ export function ErrorBox({ text, onRetry }: { text: string; onRetry?: () => void
   return <div className="card err-box"><p>⚠️ {text}</p>{onRetry && <Btn kind="soft" onClick={onRetry}>Thử lại</Btn>}</div>;
 }
 
+/** Cả trang không tải được: nói rõ và cho lối đi tiếp. */
+export function ErrorPage({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return <div className="lop"><div className="page narrow-page"><ErrorBox text={text} onRetry={onRetry} /><button type="button" className="link" onClick={() => go('/gv')}>← Về trang chính</button></div></div>;
+}
+
 // Đồng hồ đếm ngược theo giờ máy chủ
 export function Countdown({ endsAt, serverNow }: { endsAt: string | null; serverNow: string }) {
   const skew = useRef(0);

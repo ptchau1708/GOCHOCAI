@@ -443,6 +443,10 @@ try {
     assert.equal((await api('/api/me/submit', { t: GT, body: { task_id: TK.photo.id, answer: { image: 'javascript:alert(1)' } } })).status, 400);
     const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
     const r = await api('/api/me/submit', { t: GT, body: { task_id: TK.photo.id, answer: { image: png } } }); assert.equal(r.status, 'pending');
+    // Danh sách chấm bài không kèm ảnh (cả lớp nộp ảnh sẽ vượt 4,5 MB mỗi lượt), ảnh lấy riêng từng bài
+    const ds = await api(`/api/teacher/sessions/${sesId}/submissions?status=pending`, { t: T }), ph = ds.submissions.find((x: any) => x.type === 'photo');
+    assert.equal(ph.has_image, true); assert.ok(!JSON.stringify(ds).includes('base64')); assert.equal((await api(`/api/teacher/submissions/${ph.id}/image`, { t: T })).image, png);
+    assert.equal(ds.submissions.find((x: any) => x.type === 'short_answer').has_image, false);
   });
   await t('GV chấm tự luận 8đ → vào điểm 2 bạn; chấm lại 6đ → điểm giảm, XP tính lại đúng', async () => {
     const subs = await api(`/api/teacher/sessions/${sesId}/submissions?status=pending`, { t: T });

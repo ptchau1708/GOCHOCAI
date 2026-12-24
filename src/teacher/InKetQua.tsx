@@ -1,30 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api';
-import { Btn, ErrorBox, Loading, toast, useLoad } from '../ui';
+import { Btn, ErrorPage, Loading, toast, useLoad } from '../ui';
 import { TeacherShell } from './TeacherHome';
-import { VAI, pa, thongKeCau, tron } from '../excel/ketQua';
+import { VAI, pa, thongKeCau } from '../excel/ketQua';
+import { baiCuaEm, coBai, soVn } from './baoCao';
 
 // Trang xem trước để lưu PDF. Dùng chức năng in của trình duyệt: đúng chữ tiếng Việt, chạy được trên iPad, không thêm thư viện.
-const so = (n: number) => String(tron(n)).replace('.', ',');
+const so = soVn;
 const gio = (t: string) => new Date(t).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' });
 
-/** Bài đưa vào phiếu: bài được tính điểm; chưa có điểm thì lấy bài nộp sau cùng. */
-export function baiCuaEm(d: any, s: any, t: any) {
-  const cua = d.submissions.filter((b: any) => b.task_id === t.id && b.submitted_for.includes(s.id));
-  return cua.find((b: any) => b.id === s.scores[t.id]?.submission_id) || cua[cua.length - 1] || null;
-}
-const coBai = (d: any, s: any) => d.submissions.some((b: any) => b.submitted_for.includes(s.id));
-
-export function InKetQua({ id }: { id: string }) {
+export function InKetQua({ id, em = '' }: { id: string; em?: string }) {
   const { data: d, error, reload } = useLoad(() => api(`/api/teacher/sessions/${id}/report/details`, { as: 't' }), [id]);
-  const [hs, setHs] = useState('');
+  const [chon, setHs] = useState(em);
   const [phan, setPhan] = useState({ ketQua: true, baiLam: true, tinNhan: true });
   const [kemAnh, setKemAnh] = useState(true);
   const [tin, setTin] = useState<any>(null);
   const [anh, setAnh] = useState<Record<string, string | null>>({});       // null = tải không được
   const dangTai = useRef(new Set<string>());
 
-  const mot = !!hs, kq = phan.ketQua && !mot, bl = phan.baiLam || mot, tn = phan.tinNhan && !mot;
+  const hs = d?.students.some((s: any) => s.id === chon) ? chon : '', mot = !!hs, kq = phan.ketQua && !mot, bl = phan.baiLam || mot, tn = phan.tinNhan && !mot;
   const dsEm: any[] = useMemo(() => (!d ? [] : mot ? d.students.filter((s: any) => s.id === hs) : d.students.filter((s: any) => coBai(d, s))), [d, hs, mot]);
   const canAnh: string[] = useMemo(() => (!d || !bl || !kemAnh ? [] : [...new Set<string>(dsEm.flatMap((s) => d.tasks.map((t: any) => baiCuaEm(d, s, t)).filter((b: any) => b?.has_image).map((b: any) => b.id)))]), [d, bl, kemAnh, dsEm]);
   const conAnh = canAnh.filter((x) => !(x in anh)).length;
@@ -46,7 +40,7 @@ export function InKetQua({ id }: { id: string }) {
     return () => { document.title = cu; };
   }, [d, tenEm]);
 
-  if (error) return <div className="page"><ErrorBox text={error} onRetry={reload} /></div>;
+  if (error && !d) return <ErrorPage text={error} onRetry={reload} />;
   if (!d) return <Loading />;
   const cho = conAnh > 0 || (tn && !tin), hong = canAnh.filter((x) => anh[x] === null).length, rong = !kq && !bl && !tn;
   const choCham = mot ? d.submissions.filter((b: any) => b.status === 'pending' && b.submitted_for.includes(hs)).length : d.pending_grading;
@@ -60,7 +54,7 @@ export function InKetQua({ id }: { id: string }) {
 
   return (
     <TeacherShell giayIn title="Tải PDF" back={`/gv/phien/${id}/bao-cao`} right={<Btn disabled={cho || rong} onClick={inRa}>{cho ? `⏳ Đang tải${conAnh ? ` ${conAnh} ảnh` : ''}…` : '📄 Lưu PDF / In'}</Btn>}>
-      <section className="card no-print">
+      <div className="lop no-print"><section className="card in-muc">
         <label>Lấy của<select value={hs} onChange={(e) => setHs(e.target.value)}>
           <option value="">Cả lớp ({d.students.length} em)</option>
           {d.students.map((s: any) => <option key={s.id} value={s.id}>{s.display_name}{coBai(d, s) ? '' : ' (chưa nộp bài)'}</option>)}</select></label>
@@ -72,9 +66,9 @@ export function InKetQua({ id }: { id: string }) {
           {mot ? ' Phiếu này chỉ có bài của em đã chọn, không có tin nhắn và điểm của bạn khác.' : ' Tệp cả lớp có tên, bài làm và lời nhắn của nhiều em. Gửi phụ huynh thì chọn đúng một em ở ô trên.'}</p>
         {choCham > 0 && <p className="info">{mot ? 'Em còn' : 'Còn'} {choCham} bài chờ chấm, chưa tính vào điểm.</p>}
         {hong > 0 && <p className="info">Có {hong} ảnh chưa tải được. <button className="link" onClick={() => { const x = canAnh.filter((k) => anh[k] === null); x.forEach((k) => dangTai.current.delete(k)); setAnh((a) => Object.fromEntries(Object.entries(a).filter(([, v]) => v !== null))); setKemAnh(false); setTimeout(() => setKemAnh(true)); }}>Tải lại</button></p>}
-        {tn && tin?.truncated && <p className="info">Phiên có quá nhiều tin nhắn, chỉ in 5000 tin đầu.</p>}
+        {tn && tin?.truncated && <p className="info">Bài có quá nhiều tin nhắn, chỉ in 5000 tin đầu.</p>}
         {rong && <p className="info">Thầy/cô chọn ít nhất một phần.</p>}
-      </section>
+      </section></div>
 
       <div className="in-giay">
         {kq && <KetQuaChung d={d} vang={vang} />}
