@@ -2,6 +2,7 @@ import { sql } from '../db.js';
 import { Router } from '../router.js';
 import { bad, denied, HttpError, notFound } from '../http.js';
 import { issueToken, readPrincipal, type Principal } from '../auth.js';
+import { daDat, huyHieuCua } from '../khen.js';
 import { clientIp, effectiveRound, isUuid, overLimit, rateLimit, roundEndsAt, stationIndexFor } from '../domain.js';
 import { botReply, gradeShortAnswer } from '../ai.js';
 import { applyScores, afterScoreChange, gradePractice, gradeQuiz, xapiForSubmission } from '../scoring.js';
@@ -220,6 +221,8 @@ export function studentRoutes(r: Router) {
       result = { pending: true };
     }
 
+    // Huy hiệu chỉ để khen: có trục trặc cũng không được làm hỏng việc nộp bài
+    const truoc = status === 'graded' && actorId && submittedFor.includes(actorId) ? await huyHieuCua(actorId).then((x) => daDat(x.ds), () => null) : null;
     const [sub] = await db`
       insert into submissions (task_id, session_id, group_id, submitted_by, submitted_for, answer, score, max_score, status, ai_suggestion, feedback, client_id)
       values (${task.id}, ${a.session.id}, ${a.group.id}, ${actorId}, ${submittedFor}::uuid[], ${db.json(answer)}, ${score}, ${points}, ${status}, ${aiSuggestion ? db.json(aiSuggestion) : null}, ${feedback}, ${clientId})
@@ -231,7 +234,9 @@ export function studentRoutes(r: Router) {
       sessionId: a.session.id, submissionId: sub.id, task, actorIds: submittedFor, score,
       quizDetail: task.type === 'quiz' ? result.detail : undefined,
     }) : []);
-    return { ok: true, submission_id: sub.id, score, max: points, status, result };
+    const sau = truoc ? await huyHieuCua(actorId!).then((x) => daDat(x.ds), () => []) : [];
+    const new_badges = sau.filter((b) => !truoc!.some((t) => t.id === b.id)).map(({ icon, name }) => ({ icon, name }));
+    return { ok: true, submission_id: sub.id, score, max: points, status, result, new_badges };
   });
 
   // ── Chat với bot của góc ───────────────────────────────────
@@ -312,16 +317,8 @@ export function studentRoutes(r: Router) {
              sum(case when e.source = 'group_leader_tag' then e.score else 0 end)::numeric tagged
       from score_entries e join sessions s on s.id = e.session_id where e.student_id = ${sid}
       group by s.id order by s.created_at desc limit 20`;
-    const [{ chats }] = await db`select count(*)::int chats from chat_messages where student_id = ${sid} and role = 'student'`;
-    const [{ leads }] = await db`select count(*)::int leads from group_members where student_id = ${sid} and role <> 'member'`;
-    const badges: { icon: string; name: string }[] = [];
-    if (sessions.length >= 1) badges.push({ icon: '🌱', name: 'Lần đầu khám phá' });
-    if (sessions.length >= 5) badges.push({ icon: '🧭', name: 'Nhà thám hiểm 5 phiên' });
-    if (st.total_xp >= 100) badges.push({ icon: '⭐', name: '100 XP' });
-    if (st.total_xp >= 500) badges.push({ icon: '🏆', name: '500 XP' });
-    if (leads >= 1) badges.push({ icon: '👑', name: 'Từng làm nhóm trưởng' });
-    if (chats >= 20) badges.push({ icon: '💬', name: 'Hay hỏi bài' });
-    return { student: st, sessions, chats, leads, badges };
+    const { ds, leads, chats } = await huyHieuCua(sid);
+    return { student: st, sessions, chats, leads, badges: daDat(ds), goals: ds };
   });
 
   // ── GV dự giờ ──────────────────────────────────────────────

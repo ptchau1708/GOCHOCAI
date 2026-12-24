@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, deviceId, dropFailed, failedQueue, flushQueue, getToken, isQueued, queueSize, retryFailed, setToken } from '../api';
 import { Btn, Countdown, Loading, Modal, go, toast, useLoad, useRoute } from '../ui';
+import { BaoTin } from '../Home';
 import { GoiThayCo, HoiCu } from './HoiCu';
 import { LamBai, ten } from './LamBai';
 import { chuCua, dsNhap, layNhap } from './nhap';
@@ -56,8 +57,8 @@ export function Play() {
 
   if (!hasToken) return null;
   if (error && !data) {
-    if (/vào lại|đặt lại|không còn/.test(error)) return <div className="center-page kid"><div className="card narrow"><p>{error}</p><Btn onClick={() => { setToken('s', null); go('/vao'); }}>Nhập mã vào lớp</Btn></div></div>;
-    return <div className="center-page kid"><div className="card narrow"><p>📡 {error}</p><Btn onClick={reload}>Thử lại</Btn></div></div>;
+    if (/vào lại|đặt lại|không còn/.test(error)) return <BaoTin hinh="🦉" text={error}><Btn className="hs-chinh" onClick={() => { setToken('s', null); go('/vao'); }}>Nhập mã vào lớp</Btn></BaoTin>;
+    return <BaoTin hinh="📡" text={error}><Btn className="hs-chinh" onClick={reload}>Thử lại</Btn></BaoTin>;
   }
   if (!data) return <Loading />;
 
@@ -115,7 +116,7 @@ export function Play() {
           ? <button type="button" className="hs-toi" onClick={() => setNhom(true)}><span className="hs-mat">{g.emoji}</span><span><b>{ten(me.name)} đang làm</b><small>Đổi bạn</small></span></button>
           : <div className="hs-toi"><span className="hs-mat">{g?.emoji || '🦉'}</span><span><b>{shared ? g?.name || s.title : data.me ? `Chào ${ten(data.me.name)}!` : s.title}</b>{!shared && g && <small>{g.name}</small>}</span></div>}
         <span className="spacer" />{dongHo}
-        <button type="button" className="hs-tron" onClick={() => go('/hs/ho-so')} aria-label="Điểm và huy hiệu của em">🏅</button>
+        <button type="button" className="hs-tron" onClick={() => go('/hs/ho-so')} aria-label="Thành tích của em">🏅</button>
       </div>{thu}</header>
 
       <main className="hs-khung hs-than">
@@ -129,8 +130,8 @@ export function Play() {
           <p>✏️ Bài <b>{n.task.title}</b> {n.chu === meId && me ? `của ${ten(me.name)}` : 'của nhóm'} đang làm dở, chưa nộp.</p>
           <button type="button" className="btn hs-phu" onClick={() => moViec(n.task.id)}>Mở ra nộp</button></div>)}
 
-        {s.status === 'ended' && <div className="hs-khen"><div className="hs-cu">🏁</div><h1>Buổi học kết thúc rồi!</h1><p>Cảm ơn các em đã cố gắng.</p><Btn className="hs-chinh" onClick={() => go('/hs/ho-so')}>Xem điểm của em</Btn></div>}
-        {(s.status === 'lobby' || s.status === 'draft') && <div className="hs-khen"><div className="hs-cu bounce">🦉</div><h1>Chờ thầy cô bắt đầu nhé!</h1>{g && <p>Em ở <b>{g.emoji} {g.name}</b></p>}</div>}
+        {s.status === 'ended' && <div className="hs-khen"><div className="hs-cu">🏁</div><h1>Buổi học kết thúc rồi!</h1><p>Cảm ơn các em đã cố gắng.</p><Btn className="hs-chinh" onClick={() => go('/hs/ho-so')}>🏅 Xem thành tích</Btn><Btn className="hs-phu" onClick={() => go('/vao')}>Vào buổi học khác</Btn></div>}
+        {(s.status === 'lobby' || s.status === 'draft') && <div className="hs-khen"><div className="hs-cu bounce">🦉</div><h1>Chờ thầy cô bắt đầu nhé!</h1>{g && <><p>Nhóm của em: <b>{g.emoji} {g.name}</b></p><p>{g.members.map((m: any) => ten(m.name)).join(', ')}</p></>}</div>}
         {s.status === 'running' && !g && <div className="hs-khen"><div className="hs-cu bounce">🦉</div><h1>Thầy cô đang xếp nhóm cho em…</h1></div>}
         {data.finished_all && !chonBan && <div className="hs-khen"><div className="hs-cu">🎉</div><h1>Nhóm em đã đi hết các góc!</h1><p>Các em chờ thầy cô nhé.</p></div>}
 

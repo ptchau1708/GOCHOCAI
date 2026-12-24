@@ -1,51 +1,29 @@
-import { getToken } from './api';
-import { OpenEduButton, go, useAppConfig } from './ui';
+import type { ReactNode } from 'react';
+import { decodeToken, getToken } from './api';
+import { go } from './ui';
 
+const conHan = (t: string | null) => { const p = t && decodeToken(t); return !!p && (!p.exp || p.exp * 1000 > Date.now()); };
+
+/** Trang đầu chỉ hỏi một điều: em là học sinh hay thầy cô. */
 export function Home() {
-  const hasStudent = !!getToken('s');
-  const cfg = useAppConfig();
   return (
-    <div className="home">
-      <div className="hero">
-        <div className="mascots" aria-hidden>🦉🐯🐘🦊</div>
-        <h1>GócHọc AI</h1>
-        <p className="lead">Học theo góc cùng bạn bè và trợ giảng AI</p>
+    <div className="play"><div className="hs-man"><main className="hs-khung hs-than hs-nha">
+      <div className="hs-linhvat" aria-hidden>🐯🦉🐘</div>
+      <h1>Chào mừng đến GócHọc!</h1>
+      <div className="hs-ds">
+        {conHan(getToken('s')) && <button type="button" className="hs-lon chinh" onClick={() => go('/hs')}><span aria-hidden>▶️</span><span><b>Học tiếp</b><small>Quay lại góc em đang học</small></span></button>}
+        <button type="button" className={`hs-lon ${conHan(getToken('s')) ? '' : 'chinh'}`} onClick={() => go('/vao')}><span aria-hidden>🎒</span><span><b>Em là học sinh</b><small>Vào lớp bằng mã 4 số</small></span></button>
+        <button type="button" className="hs-lon" onClick={() => go('/gv')}><span aria-hidden>👩‍🏫</span><span><b>Thầy cô</b><small>Soạn bài và dạy học</small></span></button>
       </div>
-      {cfg?.openeduLoginUrl && (
-        <div className="card narrow openedu-card">
-          <OpenEduButton url={cfg.openeduLoginUrl} />
-          <p className="muted center">Thầy/cô và các em dùng <b>tài khoản OPEN-EDU</b> — không cần tạo tài khoản mới.</p>
-        </div>
-      )}
-      <div className="home-actions">
-        <button className="tile student" onClick={() => go('/vao')}>
-          <span className="tile-icon">🎒</span><b>Nhóm dùng chung máy</b><small>Nhập mã phiên 4 số</small>
-        </button>
-        {hasStudent && (
-          <button className="tile resume" onClick={() => go('/hs')}>
-            <span className="tile-icon">▶️</span><b>Học tiếp</b><small>Quay lại góc đang học</small>
-          </button>
-        )}
-        <button className="tile teacher" onClick={() => go('/gv')}>
-          <span className="tile-icon">👩‍🏫</span><b>Thầy/cô</b><small>Soạn phiên, điều khiển lớp</small>
-        </button>
-        <button className="tile observer" onClick={() => go('/du-gio')}>
-          <span className="tile-icon">👀</span><b>GV dự giờ</b><small>Mã dự giờ 6 số</small>
-        </button>
-      </div>
-      <p className="foot">Mở GócHọc từ OPEN-EDU (hoặc bấm Đăng nhập bằng OPEN-EDU) thì app tự biết em là ai, học lớp nào.</p>
-    </div>
+      <button type="button" className="hs-lk" onClick={() => go('/du-gio')}>Thầy cô dự giờ vào đây</button>
+    </main></div></div>
   );
 }
 
+/** Một lời nhắn và một việc để làm tiếp, giữa màn hình. */
+export function BaoTin({ hinh, text, children }: { hinh: string; text: string; children: ReactNode }) {
+  return <div className="play"><div className="hs-man"><main className="hs-khung hs-than"><div className="hs-khen"><div className="hs-cu" aria-hidden>{hinh}</div><p className="hs-diem">{text}</p>{children}</div></main></div></div>;
+}
 export function Notice({ text }: { text: string }) {
-  return (
-    <div className="center-page">
-      <div className="card narrow" style={{ textAlign: 'center' }}>
-        <div style={{ fontSize: 56 }}>🦉</div>
-        <p style={{ fontSize: 18 }}>{text}</p>
-        <button className="btn soft" onClick={() => go('/')}>Về trang đầu</button>
-      </div>
-    </div>
-  );
+  return <BaoTin hinh="🦉" text={text}><button className="btn hs-chinh" onClick={() => go('/')}>Về trang đầu</button></BaoTin>;
 }

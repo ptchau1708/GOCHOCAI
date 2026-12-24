@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 const kho = () => { const m = new Map<string, string>(); return { m, day: false, getItem: (k: string) => m.get(k) ?? null, setItem(k: string, v: string) { if (this.day) throw new Error('QuotaExceededError'); m.set(k, String(v)); }, removeItem: (k: string) => void m.delete(k) }; };
 const L = kho(), S = kho();
 const def = (k: string, v: unknown) => Object.defineProperty(globalThis, k, { value: v, configurable: true, writable: true });
-def('localStorage', L); def('sessionStorage', S);
-const N = await import('../src/student/nhap'), V = await import('../src/student/viec'), D = await import('../src/student/doc');
+def('localStorage', L); def('sessionStorage', S); def('window', { addEventListener() {} });
+const N = await import('../src/student/nhap'), V = await import('../src/student/viec'), D = await import('../src/student/doc'), H = await import('../server/khen'), P = await import('../src/student/Profile');
 
 let pass = 0, fail = 0;
 function t(name: string, fn: () => void) {
@@ -62,5 +62,12 @@ t('Việc tiếp theo: ưu tiên bài dở; bạn kế tiếp: vòng từ bạn 
 t('Sao, số kiểu Việt Nam, đọc chỗ trống', () => {
   assert.deepEqual([V.soSao(10, 10), V.soSao(5, 10), V.soSao(0, 10)], [3, 2, 1]);
   assert.equal(V.soDep('6.67'), '6,7'); assert.equal(V.soDep(10), '10'); assert.equal(D.loiDoc('Quê hương là ____ ngọt'), 'Quê hương là chỗ trống ngọt');
+});
+t('Huy hiệu: đạt đúng mốc, mục tiêu gần nhất hiện trước, đủ hết thì thôi', () => {
+  const k = { xp: 99, sessions: 1, tasks: 9, full: 0, leads: 0, chats: 0 };
+  assert.deepEqual(H.daDat(H.tinhHuyHieu(k)).map((b: any) => b.id), ['buoi-1']);
+  assert.equal(P.sapDat(H.tinhHuyHieu(k))!.id, 'diem-100');
+  const du = H.tinhHuyHieu({ xp: 500, sessions: 5, tasks: 10, full: 1, leads: 1, chats: 20 }); assert.equal(H.daDat(du).length, du.length); assert.equal(P.sapDat(du), null);
+  assert.equal(new Set(du.map((b: any) => b.id)).size, du.length);
 });
 console.log(`\n${pass} đạt, ${fail} lỗi`); process.exit(fail ? 1 : 0);

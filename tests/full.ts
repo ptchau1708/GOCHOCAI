@@ -593,7 +593,7 @@ try {
   });
   await t('Hồ sơ HS: XP = tổng điểm, có huy hiệu', async () => {
     const p = await api('/api/me/profile', { t: kids['hs-an'] });
-    assert.ok(p.badges.length >= 1); assert.equal(p.student.total_xp, Math.round(Number(p.sessions[0].got)));
+    assert.ok(p.badges.length >= 1); assert.equal(p.goals.length, 8); assert.ok(p.goals.every((x: any) => Number.isInteger(x.now) && x.need > 0)); assert.equal(p.student.total_xp, Math.round(Number(p.sessions[0].got)));
   });
 
   // ═══════════════════ 9. Đồng GV, nhân bản, mở lại ═══════════════════

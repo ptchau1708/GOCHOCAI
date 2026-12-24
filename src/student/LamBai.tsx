@@ -87,6 +87,7 @@ export function LamBai({ ses, task, group, meId, shared, thongBao, dongHo, thu, 
           {choCham && <p>Thầy cô sẽ chấm bài của em.</p>}
           {kq?.result?.total > 0 && ct && <p>Em đúng <b>{kq.result.correct}</b> trong <b>{kq.result.total}</b> câu.</p>}
           {!choGui && !choCham && diem !== null && <p className="hs-diem">{kq ? 'Em được' : 'Điểm cao nhất'} <b>{soDep(diem)}/{soDep(task.points)}</b> điểm</p>}
+          {kq?.new_badges?.map((b: any) => <p key={b.name} className="hs-moi"><span aria-hidden>{b.icon}</span><span><small>Huy hiệu mới!</small><b>{b.name}</b></span></p>)}
           {sai.length > 0 && <div className="hs-the hs-trai"><b>Em xem lại nhé</b>{sai.map((i) => <p key={i}>Câu {i + 1}. {cauHoi[i]?.q}</p>)}</div>}
           {!kq?.cho_gui && cu?.feedback && <div className="hs-the hs-trai"><b>{cu.status === 'pending' ? '🦉 Cú góp ý' : '💬 Thầy cô nhận xét'}</b><p>{cu.feedback}</p></div>}
         </main>

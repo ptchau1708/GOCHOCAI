@@ -54,7 +54,7 @@ export default function App() {
 
   if (parts[0] === 'lti') page = <LtiLanding rest={parts.slice(1).join('/')} />;
   else if (parts[0] === 'thong-bao') page = <Notice text={decodeURIComponent(parts[1] || '')} />;
-  else if (parts[0] === 'vao') page = <Join initialCode={parts[1]} />;
+  else if (parts[0] === 'vao') page = <Join key={parts[1] || ''} initialCode={parts[1]} />;
   else if (parts[0] === 'hs' && parts[1] === 'ho-so') page = <Profile />;
   else if (parts[0] === 'hs') page = <Play />;
   else if (parts[0] === 'du-gio') page = <Observer />;
