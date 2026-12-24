@@ -59,7 +59,7 @@ export function InKetQua({ id }: { id: string }) {
   }
 
   return (
-    <TeacherShell title="Tải PDF" back={`/gv/phien/${id}/bao-cao`} right={<Btn disabled={cho || rong} onClick={inRa}>{cho ? `⏳ Đang tải${conAnh ? ` ${conAnh} ảnh` : ''}…` : '📄 Lưu PDF / In'}</Btn>}>
+    <TeacherShell giayIn title="Tải PDF" back={`/gv/phien/${id}/bao-cao`} right={<Btn disabled={cho || rong} onClick={inRa}>{cho ? `⏳ Đang tải${conAnh ? ` ${conAnh} ảnh` : ''}…` : '📄 Lưu PDF / In'}</Btn>}>
       <section className="card no-print">
         <label>Lấy của<select value={hs} onChange={(e) => setHs(e.target.value)}>
           <option value="">Cả lớp ({d.students.length} em)</option>

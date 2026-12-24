@@ -8,7 +8,7 @@ import { SUBJECTS } from './TeacherHome';
 const demCau = (st: Goc[]) => st.reduce((a, s) => a + s.tasks.reduce((b, t) => b + (t.type === 'quiz' ? t.content.questions.length : 1), 0), 0);
 const trong = (s: any) => !s.tasks.length && !s.description && !s.knowledge_text;
 
-/** Tải tệp Word → xem trước → tạo phiên mới, hoặc thêm góc vào phiên đang soạn (khi có dangSoan + onThem). */
+/** Tải tệp Word → xem trước → tạo bài mới, hoặc thêm góc vào bài đang soạn (khi có dangSoan + onThem). */
 export function TaoTuWord({ classes = [], dangSoan, onThem, onClose }: { classes?: any[]; dangSoan?: any[]; onThem?: (stations: any[]) => void; onClose: () => void }) {
   const themVao = !!onThem, cu = dangSoan || [];
   const [kq, setKq] = useState<KetQua | null>(null);
@@ -63,7 +63,7 @@ export function TaoTuWord({ classes = [], dangSoan, onThem, onClose }: { classes
     if (onThem) {
       const all = [...giu, ...st];
       while (all.length < 2) all.push({ name: `Góc ${all.length + 1}`, emoji: '📖', tasks: [], bot_persona: 'friendly', bot_max_hints: 3 } as any);
-      onThem(all); toast(`Đã thêm ${st.length} góc. Thầy/cô xem lại rồi bấm Lưu`); onClose(); return;
+      onThem(all); toast(`Đã thêm ${st.length} góc. Thầy/cô xem lại nhé`); onClose(); return;
     }
     while (st.length < 2) st.push({ name: `Góc ${st.length + 1}`, emoji: '✋', description: '', knowledge_text: '', tasks: [], bot_persona: 'friendly', bot_max_hints: 3 });
     const { id } = await api('/api/teacher/sessions', { as: 't', body: f });
@@ -73,11 +73,11 @@ export function TaoTuWord({ classes = [], dangSoan, onThem, onClose }: { classes
       await api(`/api/teacher/sessions/${id}`, { as: 't', method: 'DELETE' }).catch(() => {});
       throw e;
     }
-    toast(`Đã tạo ${st.length} góc từ tệp Word`); go(`/gv/phien/${id}`);
+    toast(`Đã tạo ${st.length} góc từ tệp Word`); go(`/gv/phien/${id}/goc`);
   }
 
   return (
-    <Modal wide title={themVao ? '📄 Thêm góc từ tệp Word' : '📄 Tạo phiên từ tệp Word'} onClose={onClose}>
+    <Modal wide title={themVao ? '📄 Thêm góc từ tệp Word' : '📄 Tạo bài từ tệp Word'} onClose={onClose}>
       <label className={`word-drop ${keo ? 'on' : ''} ${kq ? 'gon' : ''}`} onDragOver={(e) => { e.preventDefault(); setKeo(true); }} onDragLeave={() => setKeo(false)}
         onDrop={(e) => { e.preventDefault(); setKeo(false); void nhan(e.dataTransfer.files[0]); }}>
         <input type="file" accept=".docx,.doc,application/vnd.openxmlformats-officedocument.wordprocessingml.document" onChange={(e) => { void nhan(e.target.files?.[0]); e.target.value = ''; }} />
@@ -99,7 +99,7 @@ export function TaoTuWord({ classes = [], dangSoan, onThem, onClose }: { classes
 
       {kq && <>
         {!themVao && <>
-          <label>Tên bài / phiên<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
+          <label>Tên bài<input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} /></label>
           <div className="row wrap">
             <label className="grow">Môn<select value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}>{[...new Set([...SUBJECTS, f.subject])].map((s) => <option key={s}>{s}</option>)}</select></label>
             <label>Khối<select value={f.grade_level} onChange={(e) => setF({ ...f, grade_level: +e.target.value })}>{[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((g) => <option key={g} value={g}>Lớp {g}</option>)}</select></label>
@@ -109,7 +109,7 @@ export function TaoTuWord({ classes = [], dangSoan, onThem, onClose }: { classes
         </>}
         {!kq.coGoc && <label>Tệp không chia sẵn góc. Chia câu hỏi thành
           <select value={n} onChange={(e) => { setN(+e.target.value); }}>{Array.from({ length: 10 }, (_, i) => i + 1).filter((i) => themVao || i > 1).map((i) => <option key={i} value={i}>{i} góc</option>)}</select></label>}
-        {themVao && soTrong > 0 && <label className="row"><input type="checkbox" style={{ width: 'auto' }} checked={boTrong} onChange={(e) => setBoTrong(e.target.checked)} /> Bỏ {soTrong} góc đang để trống trong phiên</label>}
+        {themVao && soTrong > 0 && <label className="row"><input type="checkbox" style={{ width: 'auto' }} checked={boTrong} onChange={(e) => setBoTrong(e.target.checked)} /> Bỏ {soTrong} góc đang để trống trong bài</label>}
 
         <p>Tìm thấy <b>{stations.length} góc</b>, <b>{soNV} nhiệm vụ</b>, <b>{stations.reduce((a, s) => a + s.tasks.reduce((b, t) => b + (t.type === 'quiz' ? t.content.questions.length : 0), 0), 0)} câu trắc nghiệm</b>.</p>
         {!soNV && <div className="info">Chưa thấy câu hỏi hay nhiệm vụ nào trong tệp. App đưa phần chữ vào ô Kiến thức; thầy/cô thêm nhiệm vụ ở bước sau, hoặc soạn theo tệp Word mẫu.</div>}
@@ -141,9 +141,9 @@ export function TaoTuWord({ classes = [], dangSoan, onThem, onClose }: { classes
         </details>)}
         {kq.chuaDung.length > 0 && <details className="word-goc"><summary>⚠️ {kq.chuaDung.length} dòng app chưa hiểu, không đưa vào bài</summary><ul>{kq.chuaDung.map((c, i) => <li key={i}>{c}</li>)}</ul></details>}
 
-        {quaCho && <p className="info">Mỗi phiên tối đa 10 góc: phiên đang có {giu.length}, tệp có {stations.length}. Thầy/cô xoá bớt góc rồi thêm lại.</p>}
+        {quaCho && <p className="info">Mỗi bài tối đa 10 góc: bài đang có {giu.length}, tệp có {stations.length}. Thầy/cô xoá bớt góc rồi thêm lại.</p>}
         <Btn kind="big" disabled={chuaChon > 0 || quaCho || (!themVao && !f.title.trim())} onClick={tao}>
-          {chuaChon > 0 ? `Chọn đáp án cho ${chuaChon} câu còn lại ở trên` : themVao ? `Thêm ${stations.length} góc vào phiên` : 'Tạo phiên và mở để sửa →'}</Btn>
+          {chuaChon > 0 ? `Chọn đáp án cho ${chuaChon} câu còn lại ở trên` : themVao ? `Thêm ${stations.length} góc vào bài` : 'Tạo bài và xem lại →'}</Btn>
       </>}
     </Modal>
   );

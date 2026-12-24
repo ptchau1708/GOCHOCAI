@@ -228,6 +228,19 @@ try {
     after.stations[0].tasks = after.stations[0].tasks.slice(0, 2);
     await api(`/api/teacher/sessions/${sesId}`, { t: T, method: 'PUT', body: { ...after.session, class_id: classId, stations: after.stations } });
   });
+  await t('Soạn bài: lưu nhiều lần không tạo trùng, bỏ lựa chọn trống vẫn đúng đáp án, trang chính đếm đúng', async () => {
+    const s = await api('/api/teacher/sessions', { t: T, body: { title: 'Lưu nhiều lần', class_id: classId } });
+    const goc = [{ name: 'A', emoji: '📖', tasks: [{ title: 'Q', type: 'quiz', points: 10, content: { questions: [{ q: 'q', options: ['', 'sai', 'đúng'], answer: 2 }, { q: 'q2', options: ['x', '', 'y', 'z'], answer: 0 }, { q: '   ', options: ['1', '2'] }] } }, { title: 'P', type: 'practice', points: 5, content: { steps: ['a', '  ', 'b'] } }] }, { name: 'B', emoji: '✋', tasks: [] }] as any[];
+    const luu = () => api(`/api/teacher/sessions/${s.id}`, { t: T, method: 'PUT', body: { title: 'Lưu nhiều lần', class_id: classId, stations: goc } });
+    const r = await luu(); assert.deepEqual(r.stations.map((x: any) => x.tasks.length), [2, 0]);
+    goc.forEach((g, i) => { g.id = r.stations[i].id; g.tasks.forEach((v: any, j: number) => { v.id = r.stations[i].tasks[j]; }); });
+    assert.deepEqual((await luu()).stations, r.stations, 'lưu lại phải giữ nguyên mã');
+    const f = await api(`/api/teacher/sessions/${s.id}`, { t: T }), qs = f.stations[0].tasks[0].content.questions;
+    assert.equal(f.stations.length, 2); assert.equal(f.stations[0].tasks.length, 2); assert.equal(qs.length, 2);
+    assert.equal(qs[0].options[qs[0].answer], 'đúng'); assert.equal(qs[1].options[qs[1].answer], 'x'); assert.deepEqual(f.stations[0].tasks[1].content.steps, ['a', 'b']);
+    const me = (await api('/api/teacher/me', { t: T })).sessions.find((x: any) => x.id === s.id); assert.equal(me.tasks, 2); assert.equal(me.stations, 2); assert.equal(me.pending, 0);
+    await api(`/api/teacher/sessions/${s.id}`, { t: T, method: 'DELETE' });
+  });
   await t('Ít hơn 2 góc → 400', async () => {
     const full = await api(`/api/teacher/sessions/${sesId}`, { t: T });
     const r = await api(`/api/teacher/sessions/${sesId}`, { t: T, method: 'PUT', body: { ...full.session, stations: [full.stations[0]] } }); assert.equal(r.status, 400);

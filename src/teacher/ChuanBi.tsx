@@ -33,7 +33,7 @@ export function ChuanBi({ id, data, reload, onChieu, call }: { id: string; data:
   const [em, setEm] = useState<any>(null);
   const le = chuaCoNhom(data.roster, groups), daVao = groups.filter((g) => g.active_student_id).length, du = !shared || daVao >= groups.length, buoc = !groups.length ? 1 : s.status === 'draft' || !du ? 2 : 3;
 
-  if (!s.class_id) return <section className="card lop-buoc"><h2>Buổi học này chưa chọn lớp</h2><p>Thầy cô vào phần soạn bài để chọn lớp trước, hoặc giao bài qua OPEN-EDU để app tự gắn lớp.</p><Btn onClick={() => go(`/gv/phien/${id}`)}>Mở phần soạn bài</Btn></section>;
+  if (!s.class_id) return <section className="card lop-buoc"><h2>Bài này chưa chọn lớp</h2><p>Thầy cô chọn lớp trước nhé. Bài giao qua OPEN-EDU thì app tự chọn lớp.</p><Btn onClick={() => go(`/gv/phien/${id}/thong-tin`)}>Chọn lớp</Btn></section>;
 
   async function chiaNhom() {
     await api(`/api/teacher/sessions/${id}/groups`, { as: 't', body: { mode, count, absent: [...vang] } });

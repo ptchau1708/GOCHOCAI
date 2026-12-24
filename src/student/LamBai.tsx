@@ -8,9 +8,10 @@ import { CACH_LAM, baiGanNhat, soDep, soSao } from './viec';
 export const ten = (name: string) => name.split(' ').pop() || name;
 
 /** Một việc chiếm trọn màn hình: trắc nghiệm mỗi lần một câu, nút chính luôn ở cuối màn hình. */
-export function LamBai({ ses, task, group, meId, shared, thongBao, dongHo, thu, tiep, banKe, onClose, onDone, onGiao, onHoi }: {
+export function LamBai({ ses, task, group, meId, shared, thongBao, dongHo, thu, tiep, banKe, onClose, onDone, onGiao, onHoi, nopThu }: {
   ses: string; task: any; group: any; meId: string | null; shared: boolean; thongBao?: string; dongHo?: React.ReactNode; thu?: React.ReactNode;
   tiep: any; banKe: any; onClose: () => void; onDone: () => Promise<unknown> | void; onGiao: (id: string, taskId?: string) => Promise<void> | void; onHoi: () => void;
+  nopThu?: (answer: any) => any;                             // thầy cô xem thử: chấm ngay trên máy, không gửi, không giữ nháp
 }) {
   const c = task.content || {}, cauHoi: any[] = c.questions || [], buocLam: string[] = c.steps || [];
   const chu = chuCua(task, meId, group?.id);
@@ -23,7 +24,7 @@ export function LamBai({ ses, task, group, meId, shared, thongBao, dongHo, thu, 
   const [hoiThieu, setHoiThieu] = useState<number[] | null>(null);
   const dau = useRef<HTMLDivElement>(null);
 
-  const doi = (p: Partial<Nhap>) => { const x = { ...n, ...p }; setN(x); luuNhap(x); };
+  const doi = (p: Partial<Nhap>) => { const x = { ...n, ...p }; setN(x); if (!nopThu) luuNhap(x); };
   const me = group?.members.find((m: any) => m.id === meId);
   const canTruong = task.scoring_mode === 'group_leader_tag', truong = group?.members.filter((m: any) => m.role !== 'member') || [];
   const duocNop = !canTruong || !truong.length || (me && me.role !== 'member');
@@ -41,6 +42,7 @@ export function LamBai({ ses, task, group, meId, shared, thongBao, dongHo, thu, 
     if (task.type === 'photo' && !n.img) throw new Error('Em chụp ảnh đã nhé.');
     if (canTruong && !gan.size) throw new Error('Em chọn ít nhất một bạn đã làm nhé.');
     const answer = task.type === 'quiz' ? { choices: n.choices } : task.type === 'short_answer' ? { text: n.text } : task.type === 'practice' ? { checked: n.checked, note: n.note } : { image: n.img, note: n.note };
+    if (nopThu) { setKq(nopThu(answer)); setHoiThieu(null); setXem('xong'); return; }
     const r = await submitWithQueue('/api/me/submit', { task_id: task.id, answer, tagged_ids: [...gan], student_id: meId, client_id: uid() });
     // Máy chủ hoặc hàng đợi đã giữ bài thì mới bỏ bản nháp
     xoaNhap(ses, task.id, chu); setHoiThieu(null);

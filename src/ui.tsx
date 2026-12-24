@@ -50,7 +50,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], pollMs = 0) {
 export function Btn(p: { children: ReactNode; onClick?: () => unknown | Promise<unknown>; kind?: 'primary' | 'ghost' | 'danger' | 'soft' | 'big'; disabled?: boolean; title?: string; type?: 'button' | 'submit'; className?: string }) {
   const [busy, setBusy] = useState(false);
   return (
-    <button type={p.type || 'button'} title={p.title} className={`btn ${p.kind || 'primary'} ${p.className || ''}`} disabled={p.disabled || busy}
+    <button type={p.type || 'button'} title={p.title} aria-label={p.title} className={`btn ${p.kind || 'primary'} ${p.className || ''}`} disabled={p.disabled || busy}
       onClick={async () => {
         if (!p.onClick) return;
         setBusy(true);
@@ -74,6 +74,11 @@ export function Modal(p: { title: string; onClose: () => void; children: ReactNo
       </div>
     </div>
   );
+}
+
+/** Hỏi lại trước khi làm việc khó lùi. */
+export function Hoi({ title, nut, onYes, onClose, children, khong = 'Để sau', nguyHiem }: { title: string; nut: string; onYes: () => unknown | Promise<unknown>; onClose: () => void; children: ReactNode; khong?: string; nguyHiem?: boolean }) {
+  return <Modal title={title} onClose={onClose}>{children}<div className="row lop-hoi"><Btn kind="ghost" onClick={onClose}>{khong}</Btn><Btn kind={nguyHiem ? 'danger' : 'primary'} onClick={onYes}>{nut}</Btn></div></Modal>;
 }
 
 export function Loading({ text = 'Đang tải…' }: { text?: string }) {

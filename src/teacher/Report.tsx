@@ -27,7 +27,7 @@ export function Report({ id }: { id: string }) {
       {data.pending_grading > 0 && (
         <div className="card row between"><span>Còn <b>{data.pending_grading}</b> bài chờ chấm, chưa tính vào điểm dưới đây.</span><Btn onClick={() => setGrading(true)}>✍️ Chấm bài</Btn></div>
       )}
-      {grading && <div className="lop"><Grading id={id} onClose={() => { setGrading(false); void reload(); }} /></div>}
+      {grading && <Grading id={id} onClose={() => { setGrading(false); void reload(); }} />}
       <section className="row wrap stats">
         <div className="card stat"><b>{students.length}</b><span>học sinh</span></div>
         <div className="card stat"><b>{fmt(avg)}/{max}</b><span>điểm trung bình</span></div>

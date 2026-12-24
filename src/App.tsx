@@ -5,7 +5,7 @@ import { Home, Notice } from './Home';
 import { TeacherLogin } from './teacher/Login';
 import { TeacherHome } from './teacher/TeacherHome';
 import { ClassPage } from './teacher/ClassPage';
-import { SessionEditor } from './teacher/SessionEditor';
+import { SoanBai } from './teacher/SoanBai';
 import { LiveClass } from './teacher/LiveClass';
 import { Report } from './teacher/Report';
 import { InKetQua } from './teacher/InKetQua';
@@ -64,7 +64,7 @@ export default function App() {
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'lop-hoc') page = needTeacher(<LiveClass id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'bao-cao') page = needTeacher(<Report id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'pdf') page = needTeacher(<InKetQua id={parts[2]} />);
-    else if (parts[1] === 'phien' && parts[2]) page = needTeacher(<SessionEditor id={parts[2]} />);
+    else if (parts[1] === 'phien' && parts[2]) page = needTeacher(<SoanBai key={parts[2]} id={parts[2]} buocDau={({ 'thong-tin': 1, goc: 2, xem: 3 } as Record<string, number>)[parts[3]]} />);
     else if (parts[1] === 'chon-bai' && parts[2]) page = needTeacher(<DeepLinkPicker ticket={parts[2]} />);
     else if (parts[1] === 'lti') page = needTeacher(<LtiInfo />);
     else page = needTeacher(<TeacherHome />);

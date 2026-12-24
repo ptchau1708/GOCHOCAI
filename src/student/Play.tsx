@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { api, deviceId, dropFailed, failedQueue, flushQueue, getToken, isQueued, queueSize, retryFailed, setToken } from '../api';
 import { Btn, Countdown, Loading, Modal, go, toast, useLoad, useRoute } from '../ui';
 import { BaoTin } from '../Home';
+import { GocHoc } from './GocHoc';
 import { GoiThayCo, HoiCu } from './HoiCu';
 import { LamBai, ten } from './LamBai';
 import { chuCua, dsNhap, layNhap } from './nhap';
-import { CACH_LAM, LOI, banTiep, soDep, trangThai, viecTiep } from './viec';
+import { banTiep, trangThai, viecTiep } from './viec';
 
 function ding() {
   try {
@@ -14,7 +15,6 @@ function ding() {
     g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.4); o.start(); o.stop(a.currentTime + 0.4);
   } catch { /* không có âm thanh */ }
 }
-const HINH: Record<string, string> = { quiz: '❓', short_answer: '✏️', practice: '✋', photo: '📷' };
 const moViec = (id: string) => go(`/hs/viec/${id}`);
 const dongViec = () => location.replace('#/hs');     // nút Lùi của máy không mở lại việc vừa đóng
 
@@ -140,17 +140,7 @@ export function Play() {
         ))}</div></>}
 
         {lam && <>
-          <div className="hs-goc"><span aria-hidden>{data.station.emoji}</span><div><small>Góc thứ {data.station.nth} trong {s.station_count} góc</small><h1>{data.station.name}</h1></div></div>
-          <div className="hs-chang" aria-hidden>{Array.from({ length: s.station_count }, (_, i) => <i key={i} className={i < data.station.nth ? 'on' : ''} />)}</div>
-          {data.station.description && <div className="hs-the"><p className="hs-huong">{data.station.description}</p></div>}
-          <div className="hs-ds">{ds.map(({ t, tt: x }: any) => {
-            const d = meId ? t.results[meId] : null, nay = tiep?.id === t.id;
-            return <button key={t.id} type="button" className={`hs-viec ${x} ${nay ? 'nay' : ''}`} onClick={() => moViec(t.id)}>
-              <span className="hs-so" aria-hidden>{x === 'xong' ? '✓' : x === 'cho-cham' || x === 'cho-gui' ? '⏳' : HINH[t.type]}</span>
-              <span className="grow"><b>{t.title}</b><small>{x === 'xong' && d ? `Xong rồi, được ${soDep(d.score)}/${soDep(d.max)} điểm` : LOI[x as keyof typeof LOI] || CACH_LAM[t.scoring_mode]}</small></span>
-              {nay && <span className="hs-tag">Làm việc này</span>}</button>;
-          })}</div>
-          {!data.tasks.length && <p className="hs-nho">Góc này chưa có việc. Em làm theo lời thầy cô nhé.</p>}
+          <GocHoc goc={data.station} soGoc={s.station_count} ds={ds} tiep={tiep} meId={meId} onMo={moViec} />
           {xongHet && data.tasks.length > 0 && <p className="hs-bao">🎉 {me ? ten(me.name) : 'Em'} làm xong hết việc ở góc này rồi!</p>}
         </>}
       </main>

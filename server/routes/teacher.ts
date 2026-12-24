@@ -61,7 +61,9 @@ export function teacherRoutes(r: Router) {
     const sessions = await db`
       select s.id, s.title, s.subject, s.status, s.join_code, s.device_mode, s.created_at, s.class_id, c.name class_name,
              (s.teacher_id <> ${tid}) as shared,
-             (select count(*)::int from stations st where st.session_id = s.id) stations
+             (select count(*)::int from stations st where st.session_id = s.id) stations,
+             (select count(*)::int from tasks t join stations st on st.id = t.station_id where st.session_id = s.id) tasks,
+             (select count(*)::int from submissions sb where sb.session_id = s.id and sb.status = 'pending') pending
       from sessions s left join classes c on c.id = s.class_id
       where s.teacher_id = ${tid} or exists (select 1 from session_collaborators sc where sc.session_id = s.id and sc.teacher_id = ${tid})
       order by s.created_at desc limit 100`;
@@ -178,8 +180,9 @@ export function teacherRoutes(r: Router) {
     const tid = await requireTeacher(req);
     await requireSessionTeacher(tid, params.id);
     const stationsIn: any[] = Array.isArray(body.stations) ? body.stations : [];
-    if (stationsIn.length < 2 || stationsIn.length > 10) throw bad('Mỗi phiên có từ 2 đến 10 góc.');
+    if (stationsIn.length < 2 || stationsIn.length > 10) throw bad('Mỗi bài có từ 2 đến 10 góc.');
     const db = sql();
+    const ids: { id: string; tasks: string[] }[] = [];   // mã vừa cấp, để trang soạn bài lưu tiếp mà không tạo trùng
     let classId: string | null = null;
     if (body.class_id) classId = (await ownClass(tid, String(body.class_id)).catch(async () => {
       const [c] = await db`select class_id id from sessions where id = ${params.id} and class_id = ${String(body.class_id)}`;
@@ -187,6 +190,7 @@ export function teacherRoutes(r: Router) {
       return c;
     })).id;
     await db.begin(async (tx: any) => {
+      ids.length = 0;
       await tx`
         update sessions set
           title = ${str(body.title, 120) || 'Phiên học'}, subject = ${str(body.subject, 60) || null},
@@ -229,10 +233,11 @@ export function teacherRoutes(r: Router) {
           else { const [n] = await tx`insert into tasks ${tx({ ...tv, station_id: sid })} returning id`; keepTasks.push(n.id); }
         }
         await tx`delete from tasks where station_id = ${sid} ${keepTasks.length ? tx`and id not in ${tx(keepTasks)}` : tx``}`;
+        ids.push({ id: sid, tasks: keepTasks });
       }
       await tx`delete from stations where session_id = ${params.id} and id not in ${tx(keepStations)}`;
     });
-    return { ok: true };
+    return { ok: true, stations: ids };
   });
 
   r.post('/api/teacher/sessions/:id/duplicate', async ({ req, params }) => {
@@ -299,7 +304,7 @@ export function teacherRoutes(r: Router) {
     await requireSessionTeacher(tid, params.id);
     const db = sql();
     const [s] = await db`select * from sessions where id = ${params.id}`;
-    if (!s.class_id) throw bad('Phiên chưa gắn lớp. Thầy/cô chọn lớp ở phần Cài đặt phiên trước nhé.');
+    if (!s.class_id) throw bad('Bài chưa chọn lớp. Thầy/cô mở phần soạn bài để chọn lớp trước nhé.');
     if (s.status === 'running') throw bad('Đang học thì không chia lại cả lớp được (sẽ mất máy nhóm, chat). Thầy/cô chạm vào tên từng bạn để đổi nhóm nhé.');
     const students = await db`select id, gender from students where class_id = ${s.class_id}`;
     const exclude = new Set<string>(Array.isArray(body.absent) ? body.absent : []);
@@ -362,7 +367,7 @@ export function teacherRoutes(r: Router) {
     const [{ g }] = await db`select count(*)::int g from groups where session_id = ${params.id}`;
     if (!g) throw bad('Thầy/cô chia nhóm trước khi bắt đầu nhé.');
     const [{ n }] = await db`select count(*)::int n from stations where session_id = ${params.id}`;
-    if (n < 2) throw bad('Phiên cần ít nhất 2 góc.');
+    if (n < 2) throw bad('Bài cần ít nhất 2 góc.');
     await db`update sessions set status = 'running', current_round = 0, round_started_at = now(), started_at = coalesce(started_at, now()) where id = ${params.id}`;
     return { ok: true };
   });
@@ -612,14 +617,16 @@ function sanitizeContent(type: string, c: any) {
   const s = (v: unknown, n = 500) => String(v ?? '').slice(0, n);
   if (type === 'quiz') {
     const qs = (Array.isArray(c.questions) ? c.questions : []).slice(0, 15).map((q: any) => {
-      const options = (Array.isArray(q.options) ? q.options : []).map((o: unknown) => s(o, 200)).filter((o: string) => o.trim()).slice(0, 5);
-      const answer = Math.min(Math.max(0, Math.round(Number(q.answer) || 0)), Math.max(0, options.length - 1));
+      const all: string[] = (Array.isArray(q.options) ? q.options : []).map((o: unknown) => s(o, 200)), options = all.filter((o) => o.trim()).slice(0, 5);
+      // Bỏ lựa chọn trống thì đáp án phải đi theo đúng lựa chọn của nó, không giữ số thứ tự cũ
+      const chon = Math.max(0, Math.round(Number(q.answer) || 0));
+      const answer = Math.min(all.slice(0, chon).filter((o) => o.trim()).length, Math.max(0, options.length - 1));
       return { q: s(q.q, 500), options, answer, hint: s(q.hint, 300), skills: skillsOf(q.skills) };
-    }).filter((q: any) => q.q && q.options.length >= 2);
+    }).filter((q: any) => q.q.trim() && q.options.length >= 2);
     return { questions: qs };
   }
   if (type === 'short_answer') return { prompt: s(c.prompt, 1000), rubric: s(c.rubric, 1000), sample: s(c.sample, 1500) };
-  if (type === 'practice') return { prompt: s(c.prompt, 1000), steps: (Array.isArray(c.steps) ? c.steps : []).map((x: unknown) => s(x, 200)).filter(Boolean).slice(0, 12) };
+  if (type === 'practice') return { prompt: s(c.prompt, 1000), steps: (Array.isArray(c.steps) ? c.steps : []).map((x: unknown) => s(x, 200)).filter((x: string) => x.trim()).slice(0, 12) };
   return { prompt: s(c.prompt, 1000) };
 }
 

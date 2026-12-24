@@ -1,6 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { api } from '../api';
-import { Btn, Countdown, ErrorBox, Loading, Modal, go, toast, useLoad } from '../ui';
+import { Btn, Countdown, ErrorBox, Hoi, Loading, Modal, go, toast, useLoad } from '../ui';
 import { Grading } from './ChamBai';
 import { ChieuMa } from './ChieuMa';
 import { ChuanBi, DoiBan } from './ChuanBi';
@@ -29,7 +29,7 @@ export function LiveClass({ id }: { id: string }) {
   }
 
   return (
-    <div className="lop"><TeacherShell title={s.title} back="/gv" right={dangHoc
+    <TeacherShell title={s.title} back="/gv" right={dangHoc
       ? <Countdown endsAt={hetGoc ? null : s.ends_at} serverNow={s.server_now} />
       : <span className="badge soft">{TT[s.status]}</span>}>
 
@@ -120,12 +120,8 @@ export function LiveClass({ id }: { id: string }) {
         {data.lti.last_error && <p className="err-text">Lỗi gần nhất: {data.lti.last_error}</p>}
         {data.lti.linked_students > 0 && <><Btn kind="soft" onClick={async () => { const r = await api(`/api/teacher/sessions/${id}/lti/flush`, { as: 't', body: {} }); toast(r.skipped ? 'App chưa nối với OPEN-EDU' : r.failed ? `Còn ${r.failed} điểm chưa gửi được` : 'Đã gửi xong'); await reload(); }}>Gửi lại điểm</Btn>
           <p className="muted">Điểm hiện ở Hồ sơ học sinh, mục Hoạt động ở ứng dụng khác.</p></>}</Modal>}
-    </TeacherShell></div>
+    </TeacherShell>
   );
-}
-
-function Hoi({ title, nut, onYes, onClose, children }: { title: string; nut: string; onYes: () => Promise<unknown>; onClose: () => void; children: ReactNode }) {
-  return <Modal title={title} onClose={onClose}>{children}<div className="row lop-hoi"><Btn kind="ghost" onClick={onClose}>Để sau</Btn><Btn onClick={onYes}>{nut}</Btn></div></Modal>;
 }
 
 function Chats({ id, groupId, onClose }: { id: string; groupId: string | null; onClose: () => void }) {

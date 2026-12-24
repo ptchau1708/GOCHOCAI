@@ -13,10 +13,10 @@ export function DeepLinkPicker({ ticket }: { ticket: string }) {
   const mine = data.sessions.filter((s: any) => !s.shared);
 
   return (
-    <div className="page narrow-page">
-      <h2>📌 Chọn phiên GócHọc để giao cho lớp</h2>
-      <p className="muted">Mỗi phiên chọn sẽ thành một Trang học trên OPEN-EDU, có cột điểm riêng. HS bấm vào là vào đúng phiên, không cần mã.</p>
-      {!mine.length && <div className="card">Thầy/cô chưa soạn phiên nào. <a href="#/gv" target="_blank">Mở GócHọc AI ở thẻ mới</a> để soạn, rồi quay lại bấm “Chọn bài trong app”.</div>}
+    <div className="lop"><div className="page narrow-page">
+      <h2>📌 Chọn bài dạy GócHọc để giao cho lớp</h2>
+      <p className="muted">Mỗi bài dạy chọn sẽ thành một Trang học trên OPEN-EDU, có cột điểm riêng. HS bấm vào là vào đúng bài dạy, không cần mã.</p>
+      {!mine.length && <div className="card">Thầy/cô chưa soạn bài dạy nào. <a href="#/gv" target="_blank">Mở GócHọc AI ở thẻ mới</a> để soạn, rồi quay lại bấm “Chọn bài trong app”.</div>}
       {mine.map((s: any) => (
         <label key={s.id} className={`card pick ${sel.has(s.id) ? 'on' : ''}`}>
           <input type="checkbox" checked={sel.has(s.id)} onChange={() => { const n = new Set(sel); n.has(s.id) ? n.delete(s.id) : n.add(s.id); setSel(n); }} />
@@ -27,13 +27,13 @@ export function DeepLinkPicker({ ticket }: { ticket: string }) {
         const r = await api('/api/teacher/deeplink', { as: 't', body: { ticket, session_ids: [...sel] } });
         setResp(r);
         setTimeout(() => form.current?.submit(), 50);
-      }}>Giao {sel.size || ''} phiên cho lớp →</Btn>
+      }}>Giao {sel.size || ''} bài dạy cho lớp →</Btn>
       {resp && (
         <form ref={form} method="post" action={resp.returnUrl}>
           <input type="hidden" name="JWT" value={resp.jwt} />
           <p>Đang gửi về nền tảng… <button type="submit" className="link">Bấm vào đây nếu chưa chuyển</button></p>
         </form>
       )}
-    </div>
+    </div></div>
   );
 }
