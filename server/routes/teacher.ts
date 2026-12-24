@@ -476,7 +476,7 @@ export function teacherRoutes(r: Router) {
     const db = sql();
     const [rep, submissions, contents, [c]] = await Promise.all([
       reportFor(params.id),
-      db`select id, task_id, submitted_for, answer - 'image' as answer, score, max_score, status, feedback, created_at from submissions where session_id = ${params.id} order by created_at, id`,
+      db`select id, task_id, submitted_for, answer - 'image' as answer, (answer ? 'image') as has_image, score, max_score, status, feedback, created_at from submissions where session_id = ${params.id} order by created_at, id`,
       db`select t.id, t.content from tasks t join stations st on st.id = t.station_id where st.session_id = ${params.id}`,
       db`select c.name from sessions s join classes c on c.id = s.class_id where s.id = ${params.id}`,
     ]);
@@ -484,6 +484,88 @@ export function teacherRoutes(r: Router) {
       ...rep, session: { ...rep.session, class_name: c?.name || null }, submissions,
       tasks: rep.tasks.map((t: any) => ({ ...t, content: contents.find((x) => x.id === t.id)?.content || {} })),
     };
+  });
+
+  // Ảnh lấy từng bài một: gộp cả lớp vào một lượt sẽ vượt mức 4,5 MB mỗi lượt trả lời của Vercel
+  r.get('/api/teacher/submissions/:id/image', async ({ req, params }) => {
+    const tid = await requireTeacher(req);
+    if (!isUuid(params.id)) throw notFound();
+    const [sb] = await sql()`select session_id, answer->>'image' as image from submissions where id = ${params.id}`;
+    if (!sb) throw notFound();
+    await requireSessionTeacher(tid, sb.session_id);
+    return { image: sb.image || null };
+  });
+
+  // Toàn bộ tin nhắn của phiên để in PDF
+  r.get('/api/teacher/sessions/:id/report/messages', async ({ req, params }) => {
+    const tid = await requireTeacher(req);
+    await requireSessionTeacher(tid, params.id);
+    const db = sql(), MAX = 5000;
+    const chats = await db`
+      select c.role, c.content, c.created_at, c.group_id, st.name station_name, g.name group_name, s.display_name student_name
+      from chat_messages c join stations st on st.id = c.station_id left join groups g on g.id = c.group_id left join students s on s.id = c.student_id
+      where st.session_id = ${params.id} order by c.id limit ${MAX + 1}`;
+    const messages = await db`
+      select m.from_teacher, m.sender_name, m.content, m.created_at, m.group_id, g.name group_name
+      from messages m left join groups g on g.id = m.group_id where m.session_id = ${params.id} order by m.id limit ${MAX + 1}`;
+    return { chats: chats.slice(0, MAX), messages: messages.slice(0, MAX), truncated: chats.length > MAX || messages.length > MAX };
+  });
+
+  // ── Dọn dữ liệu cũ ──────────────────────────────────────────
+  // Chỉ đụng tới phiên ĐÃ KẾT THÚC do chính thầy/cô tạo. Không động tới dữ liệu OPEN-EDU hay của thầy/cô khác.
+  const schemaBytes = async () => Number((await sql()`select coalesce(sum(pg_total_relation_size(c.oid)), 0)::bigint n from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = current_schema() and c.relkind = 'r'`)[0].n);
+
+  r.get('/api/teacher/storage', async ({ req }) => {
+    const tid = await requireTeacher(req);
+    const db = sql();
+    const [{ n }] = await db`select pg_database_size(current_database())::bigint n`;
+    const sessions = await db`
+      select s.id, s.title, s.ended_at, c.name class_name, sb.submissions, sb.pending, sb.images, sb.image_bytes::float8 image_bytes, sb.old_images, sb.old_image_bytes::float8 old_image_bytes,
+             (select count(*)::int from chat_messages m join stations st on st.id = m.station_id where st.session_id = s.id)
+               + (select count(*)::int from messages m where m.session_id = s.id) messages,
+             (select count(*)::int from lti_outbox o where o.session_id = s.id and o.sent_at is null and o.attempts < 8) unsent
+      from sessions s left join classes c on c.id = s.class_id
+      cross join lateral (
+        select count(*)::int submissions, count(*) filter (where b.status = 'pending')::int pending,
+               count(*) filter (where b.answer ? 'image')::int images, coalesce(sum(pg_column_size(b.answer)) filter (where b.answer ? 'image'), 0) image_bytes,
+               count(*) filter (where b.answer ? 'image' and b.status = 'graded')::int old_images,
+               coalesce(sum(pg_column_size(b.answer)) filter (where b.answer ? 'image' and b.status = 'graded'), 0) old_image_bytes
+        from submissions b where b.session_id = s.id) sb
+      where s.teacher_id = ${tid} and s.status = 'ended' order by s.ended_at nulls first`;
+    return { database_bytes: Number(n), app_bytes: await schemaBytes(), sessions };
+  });
+
+  // mode 'media': xoá ảnh (bài đã chấm) + tin nhắn, giữ điểm và câu trả lời. mode 'all': xoá hẳn phiên.
+  r.post('/api/teacher/storage/clean', async ({ req, body }) => {
+    const tid = await requireTeacher(req);
+    if (body.mode !== 'media' && body.mode !== 'all') throw bad('Chọn cách dọn dữ liệu.');
+    const ids = [...new Set((Array.isArray(body.session_ids) ? body.session_ids : []).map(String).filter(isUuid))] as string[];
+    if (!ids.length || ids.length > 200) throw bad('Chọn từ 1 đến 200 phiên cần dọn.');
+    const db = sql(), t0 = Date.now(), before = await schemaBytes();
+    // 'read write': khi kho đầy, Supabase khoá ghi; dọn vẫn phải chạy được
+    const done = await db.begin('read write', async (tx: any) => {
+      const own = await tx`
+        select s.id, exists (select 1 from lti_outbox o where o.session_id = s.id and o.sent_at is null and o.attempts < 8) unsent
+        from sessions s where s.id in ${tx(ids)} and s.teacher_id = ${tid} and s.status = 'ended' for update of s`;
+      if (own.length !== ids.length) throw bad('Có phiên không còn, chưa kết thúc hoặc không phải của thầy/cô. Thầy/cô mở lại danh sách rồi chọn lại nhé.');
+      const ok: string[] = own.filter((s: any) => body.mode === 'media' || !s.unsent).map((s: any) => s.id), skipped = own.length - ok.length;
+      if (!ok.length) return { sessions: 0, skipped, images: 0, messages: 0 };
+      if (body.mode === 'all') { await tx`delete from sessions where id in ${tx(ok)}`; return { sessions: ok.length, skipped, images: 0, messages: 0 }; }
+      const im = await tx`update submissions set answer = (answer - 'image') || '{"image_deleted": true}'::jsonb where session_id in ${tx(ok)} and status = 'graded' and answer ? 'image'`;
+      const ch = await tx`delete from chat_messages where station_id in (select id from stations where session_id in ${tx(ok)})`;
+      const ms = await tx`delete from messages where session_id in ${tx(ok)}`;
+      return { sessions: ok.length, skipped, images: im.count, messages: ch.count + ms.count };
+    });
+    // Postgres chỉ trả chỗ trống lại khi dồn bảng. Lệnh này khoá bảng vài giây nên bỏ qua nếu đang có lớp học ở bất kì đâu.
+    let compacted = false;
+    const [busy] = await db`select 1 from sessions where status = 'running' and started_at > now() - interval '12 hours' limit 1`;
+    if (!busy && done.sessions) {
+      try {
+        for (const t of ['submissions', 'chat_messages', 'messages']) { if (Date.now() - t0 > 10_000) throw new Error('hết giờ'); await db.unsafe(`vacuum (full) ${t}`); }
+        compacted = true;
+      } catch (e: any) { console.warn('Chưa dồn được bảng (chỗ trống vẫn được dùng lại):', e?.message); }
+    }
+    return { ...done, compacted, freed_bytes: Math.max(0, before - await schemaBytes()) };
   });
 
   r.get('/api/teacher/sessions/:id/chats', async ({ req, params, query }) => {
@@ -623,7 +705,7 @@ export async function reportFor(sessionId: string) {
   const db = sql();
   const [s] = await db`select id, title, subject, class_id, status, started_at, ended_at from sessions where id = ${sessionId}`;
   const tasks = await db`
-    select t.id, t.title, t.points, t.scoring_mode, t.type, st.name station_name
+    select t.id, t.title, t.points, t.scoring_mode, t.type, t.station_id, st.name station_name
     from tasks t join stations st on st.id = t.station_id where st.session_id = ${sessionId} order by st.order_num, t.order_num`;
   const students = s.class_id ? await db`
     select st.id, st.display_name, st.gender, (select g.name from group_members gm join groups g on g.id = gm.group_id where g.session_id = ${sessionId} and gm.student_id = st.id limit 1) group_name,

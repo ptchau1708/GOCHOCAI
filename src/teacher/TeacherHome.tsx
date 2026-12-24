@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { api, setToken } from '../api';
 import { Btn, ErrorBox, Loading, Modal, go, toast, useLoad } from '../ui';
 import { TaoTuWord } from './TaoTuWord';
+import { DonDuLieu } from './DonDuLieu';
 
 export const SUBJECTS = ['Tiếng Việt', 'Toán', 'Khoa học', 'Lịch sử và Địa lí', 'Đạo đức', 'Tin học', 'Công nghệ', 'Tiếng Anh', 'Âm nhạc', 'Mĩ thuật', 'Hoạt động trải nghiệm', 'Tự nhiên và Xã hội'];
 const STATUS: Record<string, string> = { draft: '📝 Nháp', lobby: '🚪 Phòng chờ', running: '🟢 Đang học', ended: '🏁 Đã xong' };
@@ -24,6 +25,7 @@ export function TeacherHome() {
   const { data, error, reload } = useLoad(() => api('/api/teacher/me', { as: 't' }), []);
   const [newSes, setNewSes] = useState(false);
   const [tuWord, setTuWord] = useState(false);
+  const [don, setDon] = useState(false);
   const [newClass, setNewClass] = useState(false);
   if (error) return <div className="page"><ErrorBox text={error} onRetry={reload} /></div>;
   if (!data) return <Loading />;
@@ -75,9 +77,11 @@ export function TeacherHome() {
 
       <section className="row wrap">
         <Btn kind="ghost" onClick={() => go('/gv/lti')}>🔗 Kết nối LTI 1.3 (OPEN-EDU, Moodle…)</Btn>
+        <Btn kind="ghost" onClick={() => setDon(true)}>🧹 Dọn dữ liệu cũ</Btn>
       </section>
 
       {newSes && <NewSession classes={classes} onClose={() => setNewSes(false)} />}
+      {don && <DonDuLieu onClose={() => setDon(false)} onDone={reload} />}
       {tuWord && <TaoTuWord classes={classes} onClose={() => setTuWord(false)} />}
       {newClass && <NewClass onClose={() => setNewClass(false)} onDone={(id) => go(`/gv/lop/${id}`)} />}
     </TeacherShell>

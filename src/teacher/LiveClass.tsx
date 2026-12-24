@@ -217,8 +217,9 @@ function GradeItem({ sb, onDone }: { sb: any; onDone: () => void }) {
       <p className="muted">Nộp bởi {sb.submitted_by_name || '—'} · cho: {sb.for_names.join(', ')}</p>
       {sb.answer?.text && <blockquote>{sb.answer.text}</blockquote>}
       {sb.answer?.image && <img src={sb.answer.image} alt="Ảnh HS nộp" className="sub-img" />}
+      {sb.answer?.image_deleted && <p className="muted">🗑️ Ảnh đã được xoá khi dọn dữ liệu cũ.</p>}
       {sb.answer?.checked && <p>Đã tích {sb.answer.checked.filter(Boolean).length}/{(sb.content.steps || []).length} bước {sb.answer.note && `— “${sb.answer.note}”`}</p>}
-      {sb.answer?.note && sb.answer?.image && <p>Ghi chú: {sb.answer.note}</p>}
+      {sb.answer?.note && (sb.answer?.image || sb.answer?.image_deleted) && <p>Ghi chú: {sb.answer.note}</p>}
       {sb.ai_suggestion && <p className="info">🤖 AI gợi ý: <b>{sb.ai_suggestion.score}/{sb.max_score}</b> — {sb.ai_suggestion.feedback}</p>}
       <div className="row wrap">
         <label>Điểm (/{sb.max_score})<input type="number" step={0.5} min={0} max={sb.max_score} value={score} onChange={(e) => setScore(e.target.value)} style={{ width: 90 }} /></label>

@@ -4,10 +4,23 @@ import { cot, ngayExcel, type O, type OVao, type Trang } from './xlsx';
 
 const LOAI: Record<string, string> = { quiz: 'Trắc nghiệm', short_answer: 'Tự luận', practice: 'Thực hành', photo: 'Chụp ảnh' };
 const CHAM: Record<string, string> = { individual: 'Cá nhân', group_equal: 'Cả nhóm cùng điểm', group_leader_tag: 'Nhóm trưởng gắn tên' };
-const VAI: Record<string, string> = { leader: 'Nhóm trưởng', secretary: 'Thư kí' };
-const tron = (n: number) => Math.round(n * 100) / 100;
+export const VAI: Record<string, string> = { leader: 'Nhóm trưởng', secretary: 'Thư kí' };
+export const tron = (n: number) => Math.round(n * 100) / 100;
 const td = (s: string): O => ({ v: s, k: 'tieuDe' });
-const pa = (q: any, i: unknown) => (Number.isInteger(i) && q.options[i as number] !== undefined ? `${'ABCDE'[i as number]}. ${q.options[i as number]}` : '');
+export const pa = (q: any, i: unknown) => (Number.isInteger(i) && q.options[i as number] !== undefined ? `${'ABCDE'[i as number]}. ${q.options[i as number]}` : '');
+
+export interface CauTK { goc: string; nhiemVu: string; cau: number; q: any; luot: number; dung: number; trong: number; chon: (number | null)[] }
+/** Thống kê từng câu trắc nghiệm theo bài được tính điểm. Bài nhóm tính là một lượt. */
+export function thongKeCau(d: any): CauTK[] {
+  return d.tasks.filter((t: any) => t.type === 'quiz').flatMap((t: any) => {
+    const tinh = new Set(d.students.map((s: any) => s.scores[t.id]?.submission_id).filter(Boolean)), bai = d.submissions.filter((b: any) => tinh.has(b.id));
+    return (t.content.questions || []).map((q: any, i: number): CauTK => {
+      const chon = bai.map((b: any) => b.answer?.choices?.[i] ?? null);
+      return { goc: t.station_name, nhiemVu: t.title, cau: i + 1, q, luot: chon.length, dung: chon.filter((c: any) => c === q.answer).length, trong: chon.filter((c: any) => c === null).length,
+        chon: [0, 1, 2, 3, 4].map((k) => (k < q.options.length ? chon.filter((c: any) => c === k).length : null)) };
+    });
+  });
+}
 
 export function trangKetQua(d: any): Trang[] {
   const { session, tasks, students, submissions, max } = d;
@@ -49,22 +62,19 @@ export function trangKetQua(d: any): Trang[] {
         const kq: O = cho ? { v: 'Chờ chấm', k: 'cho' } : { v: t.type === 'practice' ? '' : 'Đã chấm', k: 'giua' };
         let tra = a.text || '';
         if (t.type === 'practice') { const b2: string[] = c.steps || [], thieu = b2.filter((_, i) => !a.checked?.[i]); tra = `Xong ${b2.length - thieu.length}/${b2.length} bước${thieu.length ? `. Chưa làm: ${thieu.join('; ')}` : ''}`; }
-        if (t.type === 'photo') tra = '(Đã nộp ảnh, xem trong app)';
+        if (t.type === 'photo') tra = a.image_deleted ? '(Đã nộp ảnh; ảnh đã xoá khi dọn dữ liệu cũ)' : '(Đã nộp ảnh, xem trong app)';
         them(null, c.prompt || t.title, tra + (a.note ? `\nGhi chú của em: ${a.note}` : ''), '', kq, true);
       }
     });
   }
   const trangLam: Trang = { ten: 'Bài làm', dong: lam, dongTieuDe: H, cotCoDinh: 2, rong: [6, 24, 11, 17, 22, 13, 18, 7, 8, 6, 36, 36, 24, 11, 9, 8, 32, 17] };
 
-  // ── Trang 3: Thống kê từng câu trắc nghiệm, theo bài được tính điểm. Bài nhóm tính là một lượt
+  // ── Trang 3: Thống kê từng câu trắc nghiệm
   const tk: OVao[][] = [...dau('Thống kê câu hỏi'), ['Góc', 'Nhiệm vụ', 'Câu', 'Câu hỏi', 'Đáp án đúng', 'Số lượt làm', 'Số lượt đúng', 'Tỉ lệ đúng', 'Bỏ trống', 'Chọn A', 'Chọn B', 'Chọn C', 'Chọn D', 'Chọn E', 'Ghi chú'].map(td)];
-  for (const t of tasks) if (t.type === 'quiz') {
-    const dung = new Set(students.map((s: any) => s.scores[t.id]?.submission_id).filter(Boolean)), bai = submissions.filter((b: any) => dung.has(b.id));
-    (t.content.questions || []).forEach((q: any, i: number) => {
-      const chon = bai.map((b: any) => b.answer?.choices?.[i] ?? null), n = chon.length, d2 = chon.filter((c: any) => c === q.answer).length, tl = n ? d2 / n : 0;
-      tk.push([t.station_name, t.title, { v: i + 1, k: 'giua' }, q.q, pa(q, q.answer), { v: n, k: 'giua' }, { v: d2, k: 'giua' }, { v: n ? tl : null, k: 'phanTram' }, { v: chon.filter((c: any) => c === null).length, k: 'giua' },
-        ...[0, 1, 2, 3, 4].map((k): O => ({ v: k < q.options.length ? chon.filter((c: any) => c === k).length : null, k: k === q.answer ? 'dung' : 'giua' })), !n ? { v: 'Chưa ai làm', k: 'chu' } : tl < 0.5 ? { v: 'Nên dạy lại', k: 'sai' } : '']);
-    });
+  for (const c of thongKeCau(d)) {
+    const tl = c.luot ? c.dung / c.luot : 0;
+    tk.push([c.goc, c.nhiemVu, { v: c.cau, k: 'giua' }, c.q.q, pa(c.q, c.q.answer), { v: c.luot, k: 'giua' }, { v: c.dung, k: 'giua' }, { v: c.luot ? tl : null, k: 'phanTram' }, { v: c.trong, k: 'giua' },
+      ...c.chon.map((n, k): O => ({ v: n, k: k === c.q.answer ? 'dung' : 'giua' })), !c.luot ? { v: 'Chưa ai làm', k: 'chu' } : tl < 0.5 ? { v: 'Nên dạy lại', k: 'sai' } : '']);
   }
   return [trangDiem, trangLam, { ten: 'Thống kê câu hỏi', dong: tk, dongTieuDe: H, rong: [17, 22, 6, 42, 24, 9, 9, 9, 9, 8, 8, 8, 8, 8, 14] }];
 }

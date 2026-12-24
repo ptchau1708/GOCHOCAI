@@ -15,6 +15,7 @@
     "test:ketnoi": "tsx tests/ket-noi.ts",
     "test:word": "tsx tests/word.ts",
     "test:excel": "tsx tests/excel.ts",
+    "test:donkho": "tsx tests/don-du-lieu.ts",
     "mau:word": "tsx scripts/tao-mau-word.ts"
   },
   "dependencies": {

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api';
-import { Btn, ErrorBox, Loading, SCORING_LABEL, downloadFile, useLoad } from '../ui';
+import { Btn, ErrorBox, Loading, SCORING_LABEL, downloadFile, go, useLoad } from '../ui';
 import { taoXlsx } from '../excel/xlsx';
 import { trangKetQua } from '../excel/ketQua';
 import { TeacherShell } from './TeacherHome';
@@ -23,7 +23,7 @@ export function Report({ id }: { id: string }) {
   }
 
   return (
-    <TeacherShell title={`Báo cáo — ${session.title}`} back="/gv" right={<Btn onClick={taiExcel}>⬇️ Tải kết quả (Excel)</Btn>}>
+    <TeacherShell title={`Báo cáo — ${session.title}`} back="/gv" right={<><Btn kind="soft" onClick={() => go(`/gv/phien/${id}/pdf`)}>📄 Tải PDF</Btn><Btn onClick={taiExcel}>⬇️ Tải kết quả (Excel)</Btn></>}>
       {data.pending_grading > 0 && (
         <div className="card row between"><span>Còn <b>{data.pending_grading}</b> bài chờ chấm, chưa tính vào điểm dưới đây.</span><Btn onClick={() => setGrading(true)}>✍️ Chấm bài</Btn></div>
       )}

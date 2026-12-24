@@ -8,6 +8,7 @@ import { ClassPage } from './teacher/ClassPage';
 import { SessionEditor } from './teacher/SessionEditor';
 import { LiveClass } from './teacher/LiveClass';
 import { Report } from './teacher/Report';
+import { InKetQua } from './teacher/InKetQua';
 import { DeepLinkPicker } from './teacher/DeepLinkPicker';
 import { LtiInfo } from './teacher/LtiInfo';
 import { Join } from './student/Join';
@@ -62,6 +63,7 @@ export default function App() {
     else if (parts[1] === 'lop' && parts[2]) page = needTeacher(<ClassPage id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'lop-hoc') page = needTeacher(<LiveClass id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2] && parts[3] === 'bao-cao') page = needTeacher(<Report id={parts[2]} />);
+    else if (parts[1] === 'phien' && parts[2] && parts[3] === 'pdf') page = needTeacher(<InKetQua id={parts[2]} />);
     else if (parts[1] === 'phien' && parts[2]) page = needTeacher(<SessionEditor id={parts[2]} />);
     else if (parts[1] === 'chon-bai' && parts[2]) page = needTeacher(<DeepLinkPicker ticket={parts[2]} />);
     else if (parts[1] === 'lti') page = needTeacher(<LtiInfo />);
